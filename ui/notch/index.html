@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="vi" data-theme="adaptive">
+<head>
+<meta charset="utf-8">
+<style>
+/*__TOKENS_CSS__*/
+html, body {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: transparent;
+  overflow: hidden;
+}
+
+:root {
+  --notch-open: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --notch-close: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.notch {
+  position: relative;
+  color: #f8fafc;
+  overflow: hidden;
+  transform-origin: top center;
+  will-change: transform, opacity, width, height, border-radius;
+  transition:
+    transform 280ms var(--notch-open),
+    opacity 210ms ease,
+    width 260ms var(--notch-open),
+    height 260ms var(--notch-open),
+    border-radius 240ms var(--notch-open),
+    background 200ms ease,
+    box-shadow 240ms ease;
+}
+
+.notch.entering {
+  transform: translateY(-6px) scaleX(0.84) scaleY(0.76);
+  opacity: 0.2;
+  transition: none !important;
+}
+
+.notch.closing {
+  transform: translateY(-10px) scaleX(0.88) scaleY(0.82);
+  opacity: 0;
+  transition:
+    transform 185ms var(--notch-close),
+    opacity 160ms ease !important;
+}
+
+@keyframes notchContentIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* State 1: Hidden (ultra-slim top-edge hover handle) */
+.notch[data-state="hidden"] {
+  width: 100%;
+  height: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: transparent;
+  cursor: pointer;
+}
+.notch-handle {
+  display: none;
+}
+.notch[data-state="hidden"] .notch-handle {
+  display: block;
+  margin-top: 2px;
+  width: 64px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: background 180ms ease, box-shadow 180ms ease, width 180ms ease;
+}
+.notch[data-state="hidden"].playing .notch-handle {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  width: 78px;
+}
+
+/* State 2: Compact Peek Pill (hover) */
+.notch[data-state="peek"] {
+  width: 296px;
+  height: 28px;
+  background: rgba(9, 9, 12, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: none;
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  cursor: pointer;
+}
+.notch-peek {
+  display: none;
+  width: 100%;
+  height: 100%;
+  padding: 0 14px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 11px;
+  white-space: nowrap;
+  position: relative;
+}
+.notch[data-state="peek"] .notch-peek {
+  display: flex;
+  animation: notchContentIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dwell-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 0%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  pointer-events: none;
+}
+.dwell-bar.filling {
+  transition: width 550ms linear;
+  width: 100%;
+}
+
+.pill-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 7px var(--accent);
+  flex-shrink: 0;
+}
+.pulse-dot.playing {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.65; }
+}
+.hw-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: rgba(248, 250, 252, 0.88);
+}
+.hw-mini .down { color: #38bdf8; }
+.hw-mini .up { color: #fb7185; }
+.hw-mini .gpu { color: #a78bfa; }
+.hw-mini span {
+  display: inline-block;
+  text-align: left;
+  white-space: nowrap;
+}
+#mDown { width: 56px; }
+#mUp { width: 56px; }
+#mCpu { width: 64px; }
+#mGpu { width: 44px; }
+
+/* State 4: Rich Pill Alert Banner (OTP / Screenshot / App Notification) */
+.notch[data-state="alert"] {
+  width: 446px;
+  height: 78px;
+  background: rgba(11, 11, 16, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: none;
+  border-radius: 0 0 20px 20px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+}
+.notch[data-state="alert"].kind-otp { border-color: rgba(251, 191, 36, 0.45); }
+.notch[data-state="alert"].kind-screenshot { border-color: rgba(56, 189, 248, 0.45); }
+.notch-alert {
+  display: none;
+  width: 100%;
+  height: 100%;
+  padding: 10px 14px 12px;
+  align-items: center;
+  gap: 11px;
+  position: relative;
+}
+.notch[data-state="alert"] .notch-alert {
+  display: flex;
+  animation: notchContentIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.alert-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.18);
+  color: var(--accent);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.notch.kind-otp .alert-badge { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.notch.kind-screenshot .alert-badge {
+  width: 78px;
+  height: 50px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+.alert-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.alert-badge svg { width: 20px; height: 20px; }
+.alert-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.alert-app {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.notch.kind-otp .alert-app { color: #fbbf24; }
+.notch.kind-screenshot .alert-app { color: #38bdf8; }
+.alert-title {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-otp-code {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fde68a;
+  line-height: 1.1;
+}
+.alert-body {
+  font-size: 11px;
+  color: rgba(248, 250, 252, 0.72);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.alert-btn {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+}
+.alert-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.alert-btn.primary { background: var(--accent); color: #0b0b12; }
+.notch.kind-otp .alert-btn.primary { background: #fbbf24; color: #0b0b12; }
+.notch.kind-screenshot .alert-btn.primary { background: #38bdf8; color: #0b0b12; }
+.alert-timer-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+.notch.kind-otp .alert-timer-bar { background: #fbbf24; }
+.notch.kind-screenshot .alert-timer-bar { background: #38bdf8; }
+
+.alerts-feed {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 114px;
+  overflow-y: auto;
+}
+.af-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  min-width: 0;
+}
+.af-meta { flex: 1; min-width: 0; }
+.af-title { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-sub { font-size: 10px; color: rgba(255, 255, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* State 3: Expanded Panel (hold/dwell 550ms or click) */
+.notch[data-state="expanded"] {
+  width: 476px;
+  background: rgba(9, 9, 12, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: none;
+  border-radius: 0 0 24px 24px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+.notch-expanded {
+  display: none;
+  padding: 10px 14px 12px;
+  flex-direction: column;
+  gap: 10px;
+}
+.notch[data-state="expanded"] .notch-expanded {
+  display: flex;
+  animation: notchContentIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.exp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.exp-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #ec4899);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+  color: #0b0b12;
+}
+.greet {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.date-sm {
+  font-size: 11.5px;
+  color: rgba(248, 250, 252, 0.65);
+}
+.exp-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  transition: background 150ms ease;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.icon-btn svg { width: 14px; height: 14px; }
+
+.carousel-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nav-arrow {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background 150ms ease;
+}
+.nav-arrow:hover { background: rgba(255, 255, 255, 0.18); }
+.nav-arrow svg { width: 14px; height: 14px; }
+.page-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+}
+#pageBody > * {
+  animation: notchContentIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Page 1: Media */
+.media-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.album-art {
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #c084fc, #818cf8 55%, #ec4899);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+.album-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-art svg { width: 32px; height: 32px; color: #fff; }
+.media-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.media-title {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-artist {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.progress-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  position: relative;
+  cursor: pointer;
+}
+.progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: #ffffff;
+  width: 0%;
+}
+.time-lbl {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.60);
+}
+.media-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.ctrl-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.10);
+  display: grid;
+  place-items: center;
+  transition: transform 120ms ease, background 150ms ease;
+}
+.ctrl-btn:hover { background: rgba(255, 255, 255, 0.20); }
+.ctrl-btn:active { transform: scale(0.92); }
+.ctrl-btn svg { width: 14px; height: 14px; }
+.ctrl-btn.primary {
+  width: 36px;
+  height: 36px;
+  background: #ffffff;
+  color: #09090b;
+}
+.ctrl-btn.primary:hover { background: #e2e8f0; }
+
+/* Page 2: Telemetry Grid */
+.hw-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.hw-stat {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.hw-stat .lbl { font-size: 10px; color: rgba(255, 255, 255, 0.56); text-transform: uppercase; letter-spacing: 0.04em; }
+.hw-stat .val { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-stat .sub { font-size: 10px; color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Page 3: Focus / Today */
+.focus-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 6px;
+}
+.focus-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.focus-timer {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.focus-next {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.focus-btns {
+  display: flex;
+  gap: 6px;
+}
+.pill-btn {
+  padding: 7px 14px;
+  border-radius: 99px;
+  background: var(--surface-active);
+  color: var(--on-active);
+  font-weight: 600;
+  font-size: 12px;
+}
+.pill-btn.ghost {
+  background: rgba(255, 255, 255, 0.10);
+  color: #fff;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.25);
+  transition: width 200ms var(--ease), background 200ms ease;
+  cursor: pointer;
+}
+.dot.active {
+  width: 18px;
+  background: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notch,
+  .notch.entering,
+  .notch.closing,
+  .notch-handle,
+  .dwell-bar,
+  .dot,
+  .icon-btn,
+  .nav-arrow,
+  .ctrl-btn {
+    transition: none !important;
+    animation: none !important;
+  }
+  .notch[data-state="peek"] .notch-peek,
+  .notch[data-state="expanded"] .notch-expanded,
+  .notch[data-state="alert"] .notch-alert,
+  #pageBody > *,
+  .pulse-dot.playing {
+    animation: none !important;
+  }
+}
+</style>
+</head>
+<body>
+<div id="notch" class="notch" data-state="hidden">
+  <div class="notch-handle" title="Rê chuột để hiện · Giữ chuột để mở rộng"></div>
+
+  <div id="peekView" class="notch-peek" title="Giữ chuột hoặc bấm để mở rộng">
+    <div class="pill-left">
+      <span id="pulseDot" class="pulse-dot"></span>
+    </div>
+    <div id="hwMini" class="hw-mini tabular">
+      <span class="down" id="mDown">↓0B</span>
+      <span class="up" id="mUp">↑0B</span>
+      <span id="mCpu">C 0%</span>
+      <span class="gpu" id="mGpu"></span>
+    </div>
+    <div id="dwellBar" class="dwell-bar"></div>
+  </div>
+
+  <div id="alertView" class="notch-alert"></div>
+
+  <div id="expandedView" class="notch-expanded">
+    <div class="exp-header" id="expHeader">
+      <div class="exp-user">
+        <div class="avatar" id="avatarEl">M</div>
+        <div>
+          <span class="greet" id="greetEl">Chào bạn</span>
+          <span class="date-sm" id="dateEl" style="margin-left:6px">--</span>
+        </div>
+      </div>
+      <div class="exp-status tabular">
+        <button class="icon-btn" id="themeQuickBtn" title="Chuyển chế độ Sáng/Tối"></button>
+      </div>
+    </div>
+
+    <div class="carousel-wrap">
+      <button class="nav-arrow" id="prevPage"></button>
+      <div class="page-body" id="pageBody"></div>
+      <button class="nav-arrow" id="nextPage"></button>
+    </div>
+
+    <div class="dots">
+      <span class="dot active" data-page="0"></span>
+      <span class="dot" data-page="1"></span>
+      <span class="dot" data-page="2"></span>
+      <span class="dot" data-page="3"></span>
+      <span class="dot" data-page="4"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+/*__ICONS_JS__*/
+/*__I18N_JS__*/
+/*__BRIDGE_JS__*/
+(() => {
+  const notch = document.getElementById('notch');
+  const peekView = document.getElementById('peekView');
+  const expHeader = document.getElementById('expHeader');
+  const dwellBar = document.getElementById('dwellBar');
+  const pageBody = document.getElementById('pageBody');
+  const prevPage = document.getElementById('prevPage');
+  const nextPage = document.getElementById('nextPage');
+  const themeQuickBtn = document.getElementById('themeQuickBtn');
+
+  prevPage.innerHTML = ICONS.chevronLeft;
+  nextPage.innerHTML = ICONS.chevronRight;
+  themeQuickBtn.innerHTML = ICONS.sun;
+
+  let cfg = { language: 'vi', theme: 'adaptive', greeting_name: 'Bạn', notch_auto_hide: true, hardware: { show_in_notch: true, show_net: true, show_cpu: true, show_gpu: true, show_temps: true } };
+  let state = 'hidden'; // 'hidden' | 'peek' | 'alert' | 'expanded'
+  let lastResizeAt = 0;
+  let dwellTimer = null;
+  let hideTimer = null;
+  let closeAnimTimer = null;
+  let enterRaf = null;
+  let alertTimer = null;
+  let activeAlert = null;
+  let alertsHistory = [];
+  let page = 0;
+  const alertView = document.getElementById('alertView');
+  let media = { has_media: false, title: '', artist: '', status: 'stopped', position_secs: 0, duration_secs: 0, thumbnail_data_uri: null };
+  let telemetry = null;
+  let system = null;
+  let calendar = null;
+  let peripherals = { devices: [], connected_count: 0 };
+  let aiLimits = { providers: [] };
+
+  // Pomodoro state
+  let focusLeft = 25 * 60;
+  let focusRunning = false;
+  let focusInterval = null;
+
+  function restState() {
+    return cfg.notch_auto_hide === false ? 'peek' : 'hidden';
+  }
+
+  function resetDwellBar() {
+    dwellBar.classList.remove('filling');
+    void dwellBar.offsetWidth;
+  }
+
+  function cancelTimers() {
+    if (dwellTimer) { clearTimeout(dwellTimer); dwellTimer = null; }
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+  }
+
+  function startDwell() {
+    if (dwellTimer) clearTimeout(dwellTimer);
+    resetDwellBar();
+    dwellBar.classList.add('filling');
+    dwellTimer = setTimeout(() => {
+      dwellTimer = null;
+      resetDwellBar();
+      if (state === 'peek') setState('expanded');
+    }, 550);
+  }
+
+  const STATE_RANK = { hidden: 0, peek: 1, alert: 2, expanded: 3 };
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function cancelTransitionTimers() {
+    if (closeAnimTimer) { clearTimeout(closeAnimTimer); closeAnimTimer = null; }
+    if (enterRaf) { cancelAnimationFrame(enterRaf); enterRaf = null; }
+  }
+
+  function setState(next) {
+    const prev = state;
+    if (prev === next && !closeAnimTimer) return;
+    cancelTransitionTimers();
+    notch.classList.remove('closing');
+
+    if (prev === next) {
+      lastResizeAt = Date.now();
+      return;
+    }
+
+    const prevRank = STATE_RANK[prev] ?? 0;
+    const nextRank = STATE_RANK[next] ?? 0;
+
+    if (next !== 'peek') resetDwellBar();
+
+    if (REDUCED_MOTION) {
+      state = next;
+      lastResizeAt = Date.now();
+      notch.classList.remove('entering');
+      notch.setAttribute('data-state', next);
+      sendCmd('SetNotchState', { state: next });
+      if (next === 'expanded') renderPage();
+      return;
+    }
+
+    if (nextRank > prevRank) {
+      // Expanding: resize Win32 window first so the spring animation is never clipped.
+      state = next;
+      lastResizeAt = Date.now();
+      sendCmd('SetNotchState', { state: next });
+      notch.classList.add('entering');
+      notch.setAttribute('data-state', next);
+      if (next === 'expanded') renderPage();
+      void notch.offsetWidth;
+      enterRaf = requestAnimationFrame(() => {
+        enterRaf = null;
+        notch.classList.remove('entering');
+      });
+    } else {
+      // Collapsing: play glide-up close animation before shrinking the Win32 window.
+      notch.classList.remove('entering');
+      notch.classList.add('closing');
+      lastResizeAt = Date.now();
+      closeAnimTimer = setTimeout(() => {
+        closeAnimTimer = null;
+        state = next;
+        lastResizeAt = Date.now();
+        notch.classList.remove('closing');
+        notch.setAttribute('data-state', next);
+        sendCmd('SetNotchState', { state: next });
+        if (next === 'expanded') renderPage();
+      }, 185);
+    }
+  }
+
+  function showAlert(alert) {
+    if (!alert) return;
+    activeAlert = alert;
+    cancelTimers();
+    if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; }
+    notch.classList.remove('kind-otp', 'kind-screenshot', 'kind-notification');
+    notch.classList.add(`kind-${alert.kind}`);
+
+    let badge = ICONS.bell;
+    let bodyHtml = '';
+    let btnsHtml = '';
+    if (alert.kind === 'otp') {
+      badge = ICONS.shieldKey;
+      bodyHtml = `
+        <div class="alert-app">${escHtml(alert.app_name || 'OTP')} · ${escHtml(alert.timestamp || '')}</div>
+        <div class="alert-otp-code tabular">${escHtml(alert.otp_code || '')}</div>`;
+      btnsHtml = `<button class="alert-btn primary" id="alCopyOtp">${t(cfg.language || 'vi', 'copyOtp')}</button>`;
+    } else if (alert.kind === 'screenshot') {
+      badge = alert.thumb_data_uri ? `<img src="${alert.thumb_data_uri}" alt="">` : ICONS.camera;
+      bodyHtml = `
+        <div class="alert-app">Screenshot · ${escHtml(alert.timestamp || '')}</div>
+        <div class="alert-title">${escHtml(alert.title || 'Ảnh chụp mới')}</div>
+        <div class="alert-body">${escHtml(alert.body || '')}</div>`;
+      if (alert.file_path) {
+        btnsHtml = `<button class="alert-btn primary" id="alOpen">Mở</button><button class="alert-btn" id="alStash">Stash</button>`;
+      }
+    } else {
+      bodyHtml = `
+        <div class="alert-app">${escHtml(alert.app_name || 'Thông báo')} · ${escHtml(alert.timestamp || '')}</div>
+        <div class="alert-title">${escHtml(alert.title || '')}</div>
+        <div class="alert-body">${escHtml(alert.body || '')}</div>`;
+    }
+
+    alertView.innerHTML = `
+      <div class="alert-badge">${badge}</div>
+      <div class="alert-meta">${bodyHtml}</div>
+      <div class="alert-actions">
+        ${btnsHtml}
+        <button class="icon-btn" id="alDismiss" title="Đóng">${ICONS.close}</button>
+      </div>
+      <div class="alert-timer-bar" id="alTimerBar"></div>`;
+
+    const cBtn = document.getElementById('alCopyOtp');
+    if (cBtn) cBtn.onclick = (e) => {
+      e.stopPropagation();
+      sendCmd('CopyOtp', { code: alert.otp_code, alert_id: alert.id });
+      dismissAlertLocal();
+    };
+    const oBtn = document.getElementById('alOpen');
+    if (oBtn) oBtn.onclick = (e) => {
+      e.stopPropagation();
+      sendCmd('OpenAlertFile', { path: alert.file_path });
+      dismissAlertLocal();
+    };
+    const sBtn = document.getElementById('alStash');
+    if (sBtn) sBtn.onclick = (e) => {
+      e.stopPropagation();
+      sendCmd('SaveScreenshotToStash', { path: alert.file_path, thumb_data_uri: alert.thumb_data_uri || null });
+      dismissAlertLocal();
+    };
+    document.getElementById('alDismiss').onclick = (e) => {
+      e.stopPropagation();
+      sendCmd('DismissPillAlert', { id: alert.id });
+      dismissAlertLocal();
+    };
+
+    if (state !== 'expanded') setState('alert');
+    requestAnimationFrame(() => {
+      const bar = document.getElementById('alTimerBar');
+      if (bar) {
+        bar.style.transition = `width ${(alert.ttl_secs || 12) * 1000}ms linear`;
+        bar.style.width = '0%';
+      }
+    });
+    alertTimer = setTimeout(() => dismissAlertLocal(), (alert.ttl_secs || 12) * 1000);
+  }
+
+  function dismissAlertLocal() {
+    if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; }
+    activeAlert = null;
+    notch.classList.remove('kind-otp', 'kind-screenshot', 'kind-notification');
+    if (state === 'alert') setState(restState());
+  }
+
+  // Hover & Hold state machine
+  document.body.addEventListener('mouseenter', () => {
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    if (closeAnimTimer) {
+      // User hovered back mid-close: restore previous active state seamlessly.
+      cancelTransitionTimers();
+      notch.classList.remove('closing');
+      lastResizeAt = Date.now();
+      if (state === 'peek' && !dwellTimer) startDwell();
+      return;
+    }
+    if (state === 'alert') {
+      if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; }
+      return;
+    }
+    if (state === 'hidden') {
+      setState('peek');
+      startDwell();
+    } else if (state === 'peek' && !dwellTimer) {
+      startDwell();
+    }
+  });
+
+  document.body.addEventListener('mouseleave', () => {
+    // Ignore spurious mouseleave fired while window is resizing.
+    if (Date.now() - lastResizeAt < 240) return;
+    if (dwellTimer) { clearTimeout(dwellTimer); dwellTimer = null; }
+    resetDwellBar();
+    if (state === 'alert') {
+      if (alertTimer) clearTimeout(alertTimer);
+      alertTimer = setTimeout(() => dismissAlertLocal(), 3500);
+      return;
+    }
+    const delay = state === 'expanded' ? 700 : 420;
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      setState(restState());
+    }, delay);
+  });
+
+  peekView.addEventListener('mousedown', () => {
+    cancelTimers();
+    setState('expanded');
+  });
+
+  expHeader.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    cancelTimers();
+    setState(restState());
+  });
+
+  themeQuickBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sendCmd('ToggleDarkMode');
+  });
+
+  function switchPage(p) {
+    page = (p + 5) % 5;
+    document.querySelectorAll('.dot').forEach((d, idx) => d.classList.toggle('active', idx === page));
+    renderPage();
+  }
+  prevPage.addEventListener('click', () => switchPage(page - 1));
+  nextPage.addEventListener('click', () => switchPage(page + 1));
+  document.querySelectorAll('.dot').forEach((d) => {
+    d.addEventListener('click', () => switchPage(Number(d.dataset.page)));
+  });
+
+  // Touch swipe gestures on Notch: horizontal switches pages, vertical expands/collapses.
+  let notchTouch = null;
+  notch.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    notchTouch = { x: e.clientX, y: e.clientY };
+  });
+  notch.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch' || !notchTouch) return;
+    const dx = e.clientX - notchTouch.x;
+    const dy = e.clientY - notchTouch.y;
+    notchTouch = null;
+    if (state === 'expanded') {
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+        switchPage(page + (dx < 0 ? 1 : -1));
+      } else if (dy < -40) {
+        cancelTimers();
+        setState(restState());
+      }
+    } else if (state === 'peek' && dy > 28) {
+      cancelTimers();
+      setState('expanded');
+    }
+  });
+  notch.addEventListener('pointercancel', () => { notchTouch = null; });
+
+  function updateDate() {
+    const now = new Date();
+    const days = window.I18N[cfg.language]?.daysShort || window.I18N.vi.daysShort;
+    document.getElementById('dateEl').textContent = cfg.language === 'vi'
+      ? `${days[now.getDay()]}, ${now.getDate()} thg ${now.getMonth() + 1}`
+      : `${days[now.getDay()]}, ${now.getMonth() + 1}/${now.getDate()}`;
+  }
+  updateDate();
+  setInterval(updateDate, 60000);
+
+  function renderPage() {
+    const lang = cfg.language || 'vi';
+    if (page === 0) {
+      const pct = media.duration_secs > 0 ? Math.min(100, (media.position_secs / media.duration_secs) * 100) : 0;
+      const art = media.thumbnail_data_uri
+        ? `<img src="${media.thumbnail_data_uri}" alt="album">`
+        : ICONS.music;
+      const title = media.has_media ? escHtml(media.title) : t(lang, 'noSong');
+      const sub = media.has_media ? escHtml(media.artist || media.app_id) : t(lang, 'noSongSub');
+      pageBody.innerHTML = `
+        <div class="media-card">
+          <div class="album-art">${art}</div>
+          <div class="media-info">
+            <div class="media-title">${title}</div>
+            <div class="media-artist">${sub}</div>
+            <div class="progress-row">
+              <div class="progress-bar" id="seekBar"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <span class="time-lbl tabular">${fmtTime(media.position_secs)} / ${fmtTime(media.duration_secs)}</span>
+            </div>
+            <div class="media-controls">
+              <button class="ctrl-btn" id="btnPrev" title="Prev">${ICONS.prev}</button>
+              <button class="ctrl-btn primary" id="btnPlay" title="Play/Pause">${media.status === 'playing' ? ICONS.pause : ICONS.play}</button>
+              <button class="ctrl-btn" id="btnNext" title="Next">${ICONS.next}</button>
+              <button class="ctrl-btn" id="btnOpenHw" title="Hardware" style="margin-left:auto">${ICONS.cpu}</button>
+              <button class="ctrl-btn" id="btnOpenCal" title="Calendar">${ICONS.calendar}</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('btnPrev').onclick = () => sendCmd('MediaPrev');
+      document.getElementById('btnPlay').onclick = () => sendCmd('MediaPlayPause');
+      document.getElementById('btnNext').onclick = () => sendCmd('MediaNext');
+      document.getElementById('btnOpenHw').onclick = () => { cancelTimers(); setState(restState()); sendCmd('OpenFlyout', { panel: 'hardware', anchor: 'center' }); };
+      document.getElementById('btnOpenCal').onclick = () => { cancelTimers(); setState(restState()); sendCmd('OpenFlyout', { panel: 'calendar', anchor: 'right' }); };
+      document.getElementById('seekBar').onclick = (e) => {
+        if (!media.duration_secs) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        sendCmd('MediaSeek', { position_secs: ratio * media.duration_secs });
+      };
+    } else if (page === 1) {
+      const tel = telemetry || {};
+      const gpuVal = tel.gpu_pct != null ? `${Math.round(tel.gpu_pct)}%` : '--';
+      const gpuSub = tel.gpu_temp_c != null ? `${Math.round(tel.gpu_temp_c)}°C` : (tel.gpu_name || '');
+      pageBody.innerHTML = `
+        <div class="hw-grid tabular">
+          <div class="hw-stat"><span class="lbl">Download</span><span class="val" style="color:#38bdf8">${fmtSpeed(tel.net_down_bps)}/s</span><span class="sub">${escHtml(tel.net_adapter || 'Network')}</span></div>
+          <div class="hw-stat"><span class="lbl">Upload</span><span class="val" style="color:#fb7185">${fmtSpeed(tel.net_up_bps)}/s</span><span class="sub">Live</span></div>
+          <div class="hw-stat"><span class="lbl">CPU</span><span class="val">${Math.round(tel.cpu_pct || 0)}%</span><span class="sub">${tel.cpu_temp_c != null ? Math.round(tel.cpu_temp_c) + '°C' : 'Active'}</span></div>
+          <div class="hw-stat"><span class="lbl">RAM</span><span class="val">${Math.round(tel.ram_pct || 0)}%</span><span class="sub">${(tel.ram_used_gb || 0).toFixed(1)}/${(tel.ram_total_gb || 0).toFixed(0)}G</span></div>
+          <div class="hw-stat"><span class="lbl">GPU</span><span class="val" style="color:#a78bfa">${gpuVal}</span><span class="sub">${escHtml(gpuSub)}</span></div>
+          <div class="hw-stat"><span class="lbl">VRAM</span><span class="val">${tel.gpu_vram_used_mb != null ? (tel.gpu_vram_used_mb / 1024).toFixed(1) + 'G' : '--'}</span><span class="sub">${tel.gpu_vram_total_mb ? (tel.gpu_vram_total_mb / 1024).toFixed(0) + 'G' : ''}</span></div>
+        </div>`;
+    } else if (page === 2) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const upcoming = (calendar?.events || []).find((e) => e.date >= todayIso);
+      const nextText = upcoming ? `${upcoming.time || 'Cả ngày'} · ${escHtml(upcoming.title)}` : t(lang, 'nothingToday');
+      pageBody.innerHTML = `
+        <div class="focus-card">
+          <div class="focus-left">
+            <div style="font-size:11px;color:var(--accent);font-weight:600;text-transform:uppercase;letter-spacing:0.06em">Pomodoro Focus</div>
+            <div class="focus-timer tabular" id="focusClock">${fmtTime(focusLeft)}</div>
+            <div class="focus-next">${nextText}</div>
+          </div>
+          <div class="focus-btns">
+            <button class="pill-btn" id="focusToggle">${focusRunning ? 'Tạm dừng' : 'Bắt đầu'}</button>
+            <button class="pill-btn ghost" id="focusReset">Đặt lại</button>
+          </div>
+        </div>`;
+      document.getElementById('focusToggle').onclick = () => {
+        focusRunning = !focusRunning;
+        if (focusRunning) {
+          focusInterval = setInterval(() => {
+            if (focusLeft > 0) {
+              focusLeft--;
+              const el = document.getElementById('focusClock');
+              if (el) el.textContent = fmtTime(focusLeft);
+            } else {
+              focusRunning = false;
+              clearInterval(focusInterval);
+              renderPage();
+            }
+          }, 1000);
+        } else {
+          clearInterval(focusInterval);
+        }
+        renderPage();
+      };
+      document.getElementById('focusReset').onclick = () => {
+        focusRunning = false;
+        clearInterval(focusInterval);
+        focusLeft = (cfg.focus_minutes || 25) * 60;
+        renderPage();
+      };
+    } else if (page === 3) {
+      pageBody.innerHTML = alertsHistory.length
+        ? `<div class="alerts-feed">${alertsHistory.slice(0, 10).map((a, idx) => `
+            <div class="af-row">
+              <div class="af-meta">
+                <div class="af-title">${a.kind === 'otp' ? `<span style="color:#fbbf24" class="tabular">${escHtml(a.otp_code || '')}</span> · ` : ''}${escHtml(a.title || a.app_name)}</div>
+                <div class="af-sub">${escHtml(a.app_name)} · ${escHtml(a.timestamp || '')} ${a.body ? '· ' + escHtml(a.body) : ''}</div>
+              </div>
+              ${a.kind === 'otp' && a.otp_code ? `<button class="alert-btn primary" data-afotp="${idx}">Copy</button>` : ''}
+              ${a.kind === 'screenshot' && a.file_path ? `<button class="alert-btn" data-afopen="${idx}">Mở</button>` : ''}
+            </div>`).join('')}</div>`
+        : `<div style="width:100%;text-align:center;color:rgba(255,255,255,0.62);font-size:12px">${t(lang, 'noAlerts')}</div>`;
+      pageBody.querySelectorAll('[data-afotp]').forEach((b) => {
+        const a = alertsHistory[Number(b.dataset.afotp)];
+        b.onclick = () => sendCmd('CopyOtp', { code: a.otp_code, alert_id: a.id });
+      });
+      pageBody.querySelectorAll('[data-afopen]').forEach((b) => {
+        const a = alertsHistory[Number(b.dataset.afopen)];
+        b.onclick = () => sendCmd('OpenAlertFile', { path: a.file_path });
+      });
+    } else {
+      const conn = (peripherals.devices || []).filter((d) => d.connected);
+      const aiOk = (aiLimits.providers || []).filter((p) => p.status === 'ok' && p.windows && p.windows.length);
+      pageBody.innerHTML = `
+        <div style="width:100%;display:flex;flex-direction:column;gap:8px">
+          ${conn.length ? `<div class="hw-grid tabular" style="grid-template-columns:repeat(2,minmax(0,1fr))">${conn.slice(0, 4).map((d) => {
+            const pct = d.battery_pct != null ? `${d.battery_pct}%` : 'Online';
+            const col = d.charging_state === 'charging' ? '#38bdf8' : (d.battery_pct != null && d.battery_pct <= 20 ? '#f87171' : '#34d399');
+            return `<div class="hw-stat" style="flex-direction:row;align-items:center;gap:8px;padding:7px 10px">
+              <span style="width:16px;height:16px;display:inline-flex;color:var(--accent);flex-shrink:0">${peripheralIcon(d.kind)}</span>
+              <div style="flex:1;min-width:0">
+                <div class="lbl" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none">${escHtml(d.compact_name)}</div>
+                <div class="val" style="font-size:13px;color:${col}">${pct}</div>
+              </div>
+            </div>`;
+          }).join('')}</div>` : `<div style="text-align:center;color:rgba(255,255,255,0.62);font-size:11.5px">${t(lang, 'peripheralsEmpty')}</div>`}
+          ${aiOk.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${aiOk.slice(0, 4).map((p) => {
+            const w = p.windows[0];
+            const val = Math.round(cfg.ai_count_mode === 'used' ? w.used_pct : w.remaining_pct);
+            return `<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,0.08);display:inline-flex;align-items:center;gap:4px">${aiBrandIcon(p.brand)}${escHtml(p.name)} ${val}%</span>`;
+          }).join('')}</div>` : ''}
+          <div style="display:flex;gap:6px;justify-content:center">
+            <button class="pill-btn ghost" id="nOpenPeriph" style="padding:5px 12px;font-size:11px">${t(lang, 'peripherals')}</button>
+            <button class="pill-btn ghost" id="nOpenAi" style="padding:5px 12px;font-size:11px">${t(lang, 'aiLimits')}</button>
+          </div>
+        </div>`;
+      const bp = document.getElementById('nOpenPeriph');
+      if (bp) bp.onclick = () => { cancelTimers(); setState(restState()); sendCmd('OpenFlyout', { panel: 'peripherals', anchor: 'right' }); };
+      const ba = document.getElementById('nOpenAi');
+      if (ba) ba.onclick = () => { cancelTimers(); setState(restState()); sendCmd('OpenFlyout', { panel: 'ai_limits', anchor: 'right' }); };
+    }
+  }
+
+  onBackendEvent((ev) => {
+    if (ev.type === 'ConfigUpdated') {
+      cfg = ev.payload.config;
+      if (!focusRunning && cfg.focus_minutes) focusLeft = cfg.focus_minutes * 60;
+      applyTheme(cfg.theme, system?.accent, cfg);
+      const name = cfg.greeting_name || 'Bạn';
+      document.getElementById('greetEl').textContent = `${t(cfg.language, 'hello')} ${name}`;
+      document.getElementById('avatarEl').textContent = name.charAt(0).toUpperCase();
+      document.getElementById('hwMini').style.display = cfg.hardware.show_in_notch ? 'flex' : 'none';
+      if (cfg.notch_auto_hide === false && state === 'hidden') {
+        setState('peek');
+      } else if (cfg.notch_auto_hide !== false && state === 'peek' && !dwellTimer) {
+        setState('hidden');
+      }
+      updateDate();
+      if (state === 'expanded') renderPage();
+    } else if (ev.type === 'Telemetry') {
+      telemetry = ev.payload.data;
+      document.getElementById('mDown').textContent = '↓' + fmtSpeed(telemetry.net_down_bps);
+      document.getElementById('mUp').textContent = '↑' + fmtSpeed(telemetry.net_up_bps);
+      const ct = telemetry.cpu_temp_c != null ? ` ${Math.round(telemetry.cpu_temp_c)}°` : '';
+      document.getElementById('mCpu').textContent = `C ${Math.round(telemetry.cpu_pct)}%${ct}`;
+      const gp = telemetry.gpu_pct != null ? `${Math.round(telemetry.gpu_pct)}%` : '';
+      const gt = telemetry.gpu_temp_c != null ? `${Math.round(telemetry.gpu_temp_c)}°` : '';
+      document.getElementById('mGpu').textContent = (gp || gt) ? `G ${gt || gp}` : '';
+      if (state === 'expanded' && page === 1) renderPage();
+    } else if (ev.type === 'Media') {
+      media = ev.payload.data;
+      const isPlaying = media.status === 'playing';
+      document.getElementById('pulseDot').classList.toggle('playing', isPlaying);
+      notch.classList.toggle('playing', isPlaying);
+      if (state === 'expanded' && page === 0) renderPage();
+    } else if (ev.type === 'System') {
+      system = ev.payload.data;
+      applyTheme(cfg.theme, system.accent, cfg);
+      themeQuickBtn.innerHTML = system.dark_mode ? ICONS.sun : ICONS.moon;
+    } else if (ev.type === 'Calendar') {
+      calendar = ev.payload.data;
+      if (state === 'expanded' && page === 2) renderPage();
+    } else if (ev.type === 'ActiveTheme') {
+      applyTheme(cfg.theme, system?.accent, cfg, ev.payload.pack);
+    } else if (ev.type === 'PillAlert') {
+      const a = ev.payload.alert;
+      if (a) {
+        alertsHistory = [a, ...alertsHistory.filter((x) => x.id !== a.id)].slice(0, 15);
+        showAlert(a);
+        if (state === 'expanded' && page === 3) renderPage();
+      }
+    } else if (ev.type === 'PillAlertDismiss') {
+      alertsHistory = alertsHistory.filter((x) => x.id !== ev.payload.id);
+      if (activeAlert && activeAlert.id === ev.payload.id) dismissAlertLocal();
+      if (state === 'expanded' && page === 3) renderPage();
+    } else if (ev.type === 'PillAlertsHistory') {
+      alertsHistory = ev.payload.items || [];
+      if (state === 'expanded' && page === 3) renderPage();
+    } else if (ev.type === 'Peripherals') {
+      peripherals = ev.payload.data || peripherals;
+      if (state === 'expanded' && page === 4) renderPage();
+    } else if (ev.type === 'AiLimits') {
+      aiLimits = ev.payload.data || aiLimits;
+      if (state === 'expanded' && page === 4) renderPage();
+    }
+  });
+
+  sendCmd('Ready', { window: 'notch' });
+})();
+</script>
+</body>
+</html>

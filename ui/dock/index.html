@@ -1,0 +1,1871 @@
+<!doctype html>
+<html lang="vi" data-theme="adaptive">
+<head>
+<meta charset="utf-8">
+<style>
+/*__TOKENS_CSS__*/
+body {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-bottom: 4px;
+  background: transparent;
+}
+body.pos-top {
+  align-items: flex-start;
+  padding-bottom: 0;
+  padding-top: 4px;
+}
+.dock-shell {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--island-gap, 8px);
+  transition: transform calc(200ms * var(--motion-k, 1)) var(--ease), opacity 180ms ease;
+}
+body.pos-top .dock-shell {
+  align-items: flex-start;
+}
+body.auto-hidden .dock-shell {
+  transform: translateY(calc(var(--bar-h) + 12px));
+  opacity: 0;
+  pointer-events: none;
+}
+body.pos-top.auto-hidden .dock-shell {
+  transform: translateY(calc(-1 * (var(--bar-h) + 12px)));
+}
+body.shape-joined .dock-shell,
+body.shape-divided .dock-shell {
+  gap: 0;
+  background: var(--glass-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--island-radius, 14px);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(var(--glass-blur, 26px)) saturate(1.4);
+  padding: 0 4px;
+}
+body.shape-joined .island,
+body.shape-divided .island {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  border-radius: 0 !important;
+}
+body.shape-divided .island + .island {
+  border-left: 1px solid var(--border-subtle) !important;
+}
+body.shape-joined .island:hover,
+body.shape-divided .island:hover {
+  transform: none;
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+body.full-width {
+  width: 100%;
+  padding-bottom: 0;
+}
+body.full-width.pos-top {
+  padding-top: 0;
+}
+body.full-width .dock-shell {
+  width: 100%;
+  justify-content: center;
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+}
+body.align-left .dock-shell { justify-content: flex-start; padding-left: 10px; }
+body.align-right .dock-shell { justify-content: flex-end; padding-right: 10px; }
+body.full-width.pin-sys-right .dock-shell { padding-right: 10px; }
+body.full-width.pin-sys-right #sysPill,
+body.full-width.pin-sys-right #clockPill {
+  margin-left: 0;
+}
+body.full-width.pin-sys-right #appsIsland { margin-right: auto; }
+:root {
+  --bar-h: 40px;
+  --icon-sz: 32px;
+  --island-gap: 8px;
+  --icon-gap: 6px;
+  --island-radius: 14px;
+}
+.island {
+  height: var(--bar-h);
+  background: var(--glass-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--island-radius, calc(var(--bar-h) * 0.36));
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(var(--glass-blur, 26px)) saturate(1.4);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 4px;
+  flex-shrink: 0;
+  touch-action: none;
+  transition: transform calc(180ms * var(--motion-k, 1)) var(--ease), background 140ms ease, border-color 140ms ease;
+}
+.dock-shell img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.island.dragging {
+  z-index: 50;
+  cursor: grabbing !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  opacity: 0.96;
+  transition: none;
+}
+html[data-glass="clear"] .island {
+  background: rgba(var(--tint-r), var(--tint-g), var(--tint-b), 0.04);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  backdrop-filter: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.68);
+}
+html[data-glass="clear"] .island:hover {
+  background: rgba(var(--tint-r), var(--tint-g), var(--tint-b), 0.18);
+}
+.island:hover {
+  transform: translateY(-1.5px);
+}
+body.pos-top .island:hover {
+  transform: translateY(1.5px);
+}
+.apps-island {
+  padding: 0 10px;
+  gap: var(--icon-gap, 6px);
+  align-items: flex-end;
+  padding-bottom: max(3px, calc((var(--bar-h) - var(--icon-sz)) / 2));
+  height: var(--bar-h);
+}
+.start-btn {
+  width: var(--icon-sz);
+  height: var(--icon-sz);
+  border-radius: calc(var(--icon-sz) * 0.32);
+  background: linear-gradient(135deg, var(--accent), #6366f1);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-bottom: 0;
+  transform-origin: center bottom;
+  will-change: transform;
+  transition: filter 140ms ease;
+}
+.start-btn:hover { filter: brightness(1.08); }
+.start-btn svg {
+  width: calc(var(--icon-sz) * 0.5);
+  height: calc(var(--icon-sz) * 0.5);
+  transition: transform calc(220ms * var(--motion-k, 1)) var(--ease);
+}
+.start-btn.open svg {
+  transform: rotate(90deg);
+}
+
+.sep {
+  width: 1px;
+  height: calc(var(--icon-sz) * 0.68);
+  background: var(--border);
+  margin: 0 3px;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.dock-item {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.dock-icon-box {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: calc(var(--icon-sz) * 0.30);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  transition: background 140ms ease;
+  overflow: hidden;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+.dock-item:hover .dock-icon-box {
+  background: var(--surface-hover);
+}
+.dock-icon-box img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+.fallback-glyph {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+.dock-item.hopping .dock-icon-box {
+  animation: iconHop calc(520ms * var(--motion-k, 1)) var(--ease);
+}
+.dock-item.pressing .dock-icon-box {
+  transform: scale(0.86) !important;
+}
+body.pos-top .dock-icon-box,
+body.pos-top .start-btn {
+  transform-origin: center top;
+}
+body.pos-top .tooltip {
+  bottom: auto;
+  top: calc(100% + 12px);
+}
+.run-dot {
+  position: absolute;
+  bottom: -3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 2.5px;
+  border-radius: 99px;
+  background: var(--text-dim);
+  transition: width 160ms var(--ease), background 160ms ease;
+}
+.dock-item.multi .run-dot {
+  width: 9px;
+}
+.dock-item.active .run-dot {
+  width: 16px;
+  background: var(--accent);
+}
+.win-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on-active);
+  font-size: 9.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  z-index: 2;
+}
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--border);
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  z-index: 30;
+}
+.dock-item:hover .tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Fixed-width Now-Playing Video/Media Pill (never resizes with title!) */
+.media-pill {
+  width: 224px;
+  padding: 0 10px;
+  gap: 9px;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+.media-pill:hover { background: var(--glass-bg-strong); }
+.mp-art {
+  width: max(24px, calc(var(--bar-h) - 12px));
+  height: max(24px, calc(var(--bar-h) - 12px));
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--accent), #ec4899);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.mp-art img { width: 100%; height: 100%; object-fit: cover; }
+.mp-art svg { width: 16px; height: 16px; color: #fff; }
+.mp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+.mp-title-wrap {
+  overflow: hidden;
+  white-space: nowrap;
+  position: relative;
+  mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+}
+.mp-title {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.mp-title.marquee {
+  animation: mpMarquee 9s linear infinite;
+}
+@keyframes mpMarquee {
+  0%, 20% { transform: translateX(0); }
+  80%, 100% { transform: translateX(calc(-1 * var(--scroll-dist, 0px))); }
+}
+.mp-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eq-wave {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+  width: 22px;
+  flex-shrink: 0;
+  justify-content: center;
+}
+.eq-wave i {
+  display: block;
+  width: 3px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+.eq-wave.playing i:nth-child(1) { animation: eqBounce 0.72s ease-in-out infinite 0s; }
+.eq-wave.playing i:nth-child(2) { animation: eqBounce 0.58s ease-in-out infinite 0.12s; }
+.eq-wave.playing i:nth-child(3) { animation: eqBounce 0.80s ease-in-out infinite 0.24s; }
+.eq-wave.playing i:nth-child(4) { animation: eqBounce 0.64s ease-in-out infinite 0.08s; }
+.eq-wave.playing i:nth-child(5) { animation: eqBounce 0.74s ease-in-out infinite 0.18s; }
+@keyframes eqBounce {
+  0%, 100% { height: 4px; }
+  50% { height: 15px; }
+}
+.mp-hover-ctrls {
+  position: absolute;
+  inset: 0 8px 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(to left, var(--glass-bg-strong) 72%, transparent 100%);
+  padding-left: 18px;
+  transition: opacity 140ms ease;
+}
+.media-pill.has-media:hover .mp-hover-ctrls {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mp-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+.mp-btn:hover { background: var(--surface-active); color: var(--on-active); }
+.mp-btn svg { width: 12px; height: 12px; }
+.mp-idle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex-shrink: 0;
+}
+/* Live Pill Alert mode inside Media Pill */
+.media-pill.has-alert {
+  border-color: var(--accent);
+  background: var(--glass-bg-strong);
+}
+.media-pill.has-alert.kind-otp { border-color: #fbbf24; }
+.media-pill.has-alert.kind-screenshot { border-color: #38bdf8; }
+.mp-alert-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: width 1s linear;
+}
+.media-pill.has-alert.kind-otp .mp-alert-bar { background: #fbbf24; }
+.media-pill.has-alert.kind-screenshot .mp-alert-bar { background: #38bdf8; }
+.mp-alert-badge {
+  width: max(24px, calc(var(--bar-h) - 12px));
+  height: max(24px, calc(var(--bar-h) - 12px));
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.media-pill.has-alert.kind-otp .mp-alert-badge { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.media-pill.has-alert.kind-screenshot .mp-alert-badge { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+.mp-alert-badge img { width: 100%; height: 100%; object-fit: cover; }
+.mp-alert-badge svg { width: 14px; height: 14px; }
+.mp-alert-act {
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--surface-active);
+  color: var(--on-active);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.media-pill.has-alert.kind-otp .mp-alert-act { background: #fbbf24; color: #0b0b12; }
+.mp-alert-x {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.mp-alert-x:hover { background: var(--surface-hover); color: var(--text); }
+.mp-alert-x svg { width: 10px; height: 10px; }
+
+/* Smooth Wallpaper Preview Island */
+.wp-pill {
+  width: calc(var(--bar-h) * 1.45);
+  padding: 4px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.wp-pill:hover { background: var(--glass-bg-strong); }
+.wp-pill img {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--bar-h) * 0.27);
+  object-fit: cover;
+  border: 1px solid var(--border-subtle);
+  display: block;
+}
+.wp-pill .wp-empty {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--bar-h) * 0.27);
+  background: linear-gradient(135deg, rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.35), rgba(255, 255, 255, 0.08));
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+/* Shared merged-pill segments & vertical dividers */
+.pill-sep {
+  width: 1px;
+  height: calc(var(--bar-h) * 0.48);
+  background: var(--border);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.pill-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(var(--bar-h) - 10px);
+  padding: 0 5px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+.pill-seg:hover { background: rgba(255, 255, 255, 0.08); }
+
+/* TrafficMonitor + Peripheral battery merged capsule */
+.hw-pill {
+  padding: 0 6px;
+  gap: 3px;
+  transition: background 140ms ease;
+}
+.hw-seg { gap: 7px; }
+.periph-seg { gap: 8px; }
+.hw-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.24;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-align: left;
+}
+.hw-col-net { width: 54px; }
+.hw-col-cpu { width: 44px; }
+.hw-col-cpu.has-temp { width: 62px; }
+.hw-col-gpu { width: 42px; }
+.hw-col .r-up { color: #fb7185; }
+.hw-col .r-down { color: #38bdf8; }
+.hw-col .r-cpu { color: var(--text); }
+.hw-col .r-ram { color: var(--text-muted); }
+.hw-col .r-gpu { color: var(--accent); }
+.hw-col .r-temp { font-weight: 700; color: #34d399; }
+.hw-col .r-temp.warm { color: #fbbf24; }
+.hw-col .r-temp.hot { color: #f87171; }
+.hw-sep {
+  width: 1px;
+  height: calc(var(--bar-h) * 0.5);
+  background: var(--border-subtle);
+  flex-shrink: 0;
+}
+
+/* Tray overflow & Keyboard language segments (inside sysPill) */
+.tray-seg, .lang-seg {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+.tray-seg { gap: 4px; }
+.tray-seg svg { width: 14px; height: 14px; color: var(--text-muted); }
+.tray-count {
+  font-size: 10px;
+  color: var(--accent);
+}
+.lang-seg {
+  padding: 0 6px;
+  letter-spacing: 0.04em;
+}
+
+/* GitHub + AI Quotas + Screen Time merged pill */
+.insights-pill {
+  padding: 0 6px;
+  gap: 3px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ai-seg { gap: 7px; }
+.util-seg {
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.util-seg svg.ic { width: 14px; height: 14px; color: var(--accent); flex-shrink: 0; }
+.util-seg.gh svg.ic { color: var(--text); }
+.util-seg.st svg.ic { color: #38bdf8; }
+
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ai-chip + .ai-chip { padding-left: 7px; border-left: 1px solid var(--border-subtle); }
+.ai-chip svg.ic { width: 13px; height: 13px; color: var(--accent); flex-shrink: 0; }
+.ai-chip.ok { color: #34d399; }
+.ai-chip.warn { color: #fbbf24; }
+.ai-chip.low { color: #f87171; }
+.ai-mini-bar { width: 22px; height: 5px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; }
+.ai-mini-bar i { display: block; height: 100%; border-radius: 99px; background: currentColor; }
+.ai-mini-ring { width: 16px; height: 16px; flex-shrink: 0; }
+
+.periph-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.periph-chip + .periph-chip {
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+}
+.periph-chip svg.ic { width: 14px; height: 14px; color: var(--text-muted); flex-shrink: 0; }
+.periph-chip .p-bolt { width: 10px; height: 10px; color: var(--success); display: inline-flex; }
+.periph-chip .p-bolt svg { width: 10px; height: 10px; color: var(--success); }
+.periph-chip .p-pct { color: var(--text); }
+.periph-chip.bat-good .p-pct { color: #34d399; }
+.periph-chip.bat-warn .p-pct { color: #fbbf24; }
+.periph-chip.bat-low .p-pct { color: #f87171; }
+.periph-chip.bat-chg .p-pct { color: #38bdf8; }
+.periph-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+/* Weather / GitHub / Screen Time compact pills */
+.util-pill {
+  padding: 0 9px;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 140ms ease;
+}
+.util-pill:hover { background: var(--glass-bg-strong); }
+.util-pill svg.ic { width: 14px; height: 14px; color: var(--accent); flex-shrink: 0; }
+.util-pill.weather svg.ic { color: #fbbf24; }
+.util-pill.gh svg.ic { color: var(--text); }
+.util-pill.st svg.ic { color: #38bdf8; }
+.util-badge {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on-active);
+  font-size: 9.5px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
+/* Pinned native tray icons directly on Dock */
+.pinned-tray-pill {
+  padding: 0 6px;
+  gap: 4px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ptray-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  transition: background 140ms ease, transform 120ms ease;
+}
+.ptray-btn:hover { background: var(--surface-hover); transform: translateY(-1px); }
+.ptray-btn img { width: 18px; height: 18px; object-fit: contain; pointer-events: none; }
+
+#appsList {
+  touch-action: pan-x;
+  overflow: visible;
+  scrollbar-width: none;
+}
+#appsList.scrollable {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 64px;
+  margin-top: -64px;
+  padding-bottom: 12px;
+  margin-bottom: -12px;
+  padding-left: 10px;
+  margin-left: -10px;
+  padding-right: 10px;
+  margin-right: -10px;
+}
+body.pos-top #appsList.scrollable {
+  padding-top: 12px;
+  margin-top: -12px;
+  padding-bottom: 64px;
+  margin-bottom: -64px;
+}
+#appsList::-webkit-scrollbar { display: none; }
+
+/* Tray + Language + Quick settings merged pill */
+.sys-pill {
+  padding: 0 6px;
+  gap: 3px;
+  transition: background 140ms ease;
+}
+.sys-status-seg {
+  gap: 7px;
+  padding: 0 6px;
+}
+.sys-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sys-bat-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sys-pill svg.ic { width: 16px; height: 16px; color: var(--text); flex-shrink: 0; }
+.sys-pill svg.ic-bat { width: 22px; height: 14px; }
+.sys-bat {
+  min-width: 29px;
+  width: auto;
+  text-align: right;
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Clock & Calendar pill */
+.clock-pill {
+  width: 68px;
+  padding: 0 9px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  line-height: 1.18;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.clock-pill:hover { background: var(--glass-bg-strong); }
+.clock-time { font-size: 12px; font-weight: 700; }
+.clock-date { font-size: 10px; color: var(--text-muted); }
+
+/* Context menu */
+.ctx-menu {
+  position: fixed;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: var(--shadow);
+  min-width: 160px;
+  z-index: 999;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-menu.open { display: flex; }
+.ctx-item {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+.ctx-item:hover { background: var(--surface-hover); }
+.ctx-item.danger { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="dock-shell" id="dockShell">
+  <div class="island apps-island" id="appsIsland" data-island="apps">
+    <button class="start-btn" id="startBtn" title="Start Menu"></button>
+    <div class="sep"></div>
+    <div id="appsList" style="display:flex;align-items:flex-end;justify-content:flex-start;gap:var(--icon-gap,6px);flex-shrink:0;"></div>
+  </div>
+
+  <div class="island media-pill" id="mediaPill" data-island="media" title="Video / Nhạc đang phát — Bấm để Play/Pause">
+    <span class="mp-idle-dot"></span>
+    <div class="mp-text">
+      <div class="mp-title" id="mpIdleTitle">Chào bạn</div>
+      <div class="mp-sub">Chưa phát video / nhạc</div>
+    </div>
+  </div>
+
+  <div class="island wp-pill" id="wallpaperPill" data-island="wallpaper" title="Hình nền màn hình — Bấm để đổi nhanh">
+    <div class="wp-empty" id="wpEmpty"></div>
+  </div>
+
+  <div class="island hw-pill tabular" id="hwPill" data-island="hw">
+    <div class="pill-seg hw-seg" id="hwSection" title="Giám sát phần cứng (TrafficMonitor)">
+      <div class="hw-col hw-col-net">
+        <span class="r-up" id="dUp">↑ 0B</span>
+        <span class="r-down" id="dDown">↓ 0B</span>
+      </div>
+      <div class="hw-sep"></div>
+      <div class="hw-col hw-col-cpu">
+        <span class="r-cpu" id="dCpu">C 0%</span>
+        <span class="r-ram" id="dRam">R 0%</span>
+      </div>
+      <div class="hw-sep"></div>
+      <div class="hw-col hw-col-gpu">
+        <span class="r-gpu" id="dGpu">G --</span>
+        <span class="r-temp" id="dGpuTemp">--°C</span>
+      </div>
+    </div>
+    <div class="pill-sep" id="hwPeriphSep" style="display:none"></div>
+    <div class="pill-seg periph-seg" id="periphSection" style="display:none" title="Thiết bị ngoại vi & Pin (Alt+Shift+P)"></div>
+  </div>
+
+  <div class="island util-pill weather tabular" id="weatherPill" style="display:none" title="Thời tiết"></div>
+
+  <div class="island pinned-tray-pill" id="pinnedTrayPill" style="display:none" title="Icon khay đã ghim"></div>
+
+  <div class="island insights-pill tabular" id="insightsPill" data-island="insights" style="display:none">
+    <div class="pill-seg util-seg gh" id="githubSeg" style="display:none" title="GitHub Activity"></div>
+    <div class="pill-sep" id="insSep1" style="display:none"></div>
+    <div class="pill-seg ai-seg" id="aiSeg" style="display:none" title="Hạn mức AI (Alt+Shift+Q)"></div>
+    <div class="pill-sep" id="insSep2" style="display:none"></div>
+    <div class="pill-seg util-seg st" id="screenTimeSeg" style="display:none" title="Screen Time"></div>
+  </div>
+
+  <div class="island sys-pill" id="sysPill" data-island="sys">
+    <div class="pill-seg tray-seg tabular" id="traySeg" title="Ứng dụng chạy ngầm (System Tray)">
+      <span id="icTrayUp"></span>
+      <span class="tray-count" id="trayCount">0</span>
+    </div>
+    <div class="pill-sep" id="sysSep1"></div>
+    <div class="pill-seg lang-seg" id="langSeg" title="Chế độ ngôn ngữ gõ phím — Bấm để chọn, chuột phải để đổi nhanh">
+      <span id="langCode">ENG</span>
+    </div>
+    <div class="pill-sep" id="sysSep2"></div>
+    <div class="pill-seg sys-status-seg" id="sysStatusSeg" title="Cài đặt nhanh (Wi-Fi, Bluetooth, Âm thanh, Độ sáng)">
+      <span class="sys-ic" id="icWifi"></span>
+      <span class="sys-ic" id="icVol"></span>
+      <span class="sys-bat-wrap">
+        <span class="sys-ic" id="icBat"></span>
+        <span class="sys-bat tabular" id="dBat">100%</span>
+      </span>
+    </div>
+  </div>
+
+  <div class="island clock-pill tabular" id="clockPill" data-island="clock" title="Lịch & Google Calendar">
+    <span class="clock-time" id="dTime">--:--</span>
+    <span class="clock-date" id="dDate">--/--</span>
+  </div>
+</div>
+
+<div class="ctx-menu" id="ctxMenu"></div>
+
+<script>
+/*__ICONS_JS__*/
+/*__I18N_JS__*/
+/*__BRIDGE_JS__*/
+(() => {
+  const dockShell = document.getElementById('dockShell');
+  const appsList = document.getElementById('appsList');
+  const appsIsland = document.getElementById('appsIsland');
+  const ctxMenu = document.getElementById('ctxMenu');
+
+  document.getElementById('startBtn').innerHTML = ICONS.grid;
+  document.getElementById('icTrayUp').innerHTML = ICONS.chevronUp;
+  const icWifiEl = document.getElementById('icWifi');
+  const icVolEl = document.getElementById('icVol');
+  const icBatEl = document.getElementById('icBat');
+  updateWifiSvg(icWifiEl, 'connected', 1);
+  updateVolSvg(icVolEl, 50, false);
+  updateBatterySvg(icBatEl, 100, false, true);
+  document.getElementById('wpEmpty').innerHTML = ICONS.image;
+
+  let wifiState = { radio_on: true, connected_ssid: null };
+  let netSmoothBps = 0;
+  let netAdapter = '';
+  let audioState = { master_volume: 50, master_muted: false, default_device_name: '' };
+
+  function refreshNetIcon() {
+    const lowerAdapter = (netAdapter || '').toLowerCase();
+    const isEthernet = lowerAdapter.includes('ethernet') || lowerAdapter.includes('lan') || lowerAdapter.includes('eth');
+    const connected = Boolean(wifiState.connected_ssid) || netSmoothBps > 0 || isEthernet;
+    const { state, level } = netLevelFrom(netSmoothBps, wifiState.radio_on !== false, connected, isEthernet);
+    updateWifiSvg(icWifiEl, state, level);
+  }
+
+  let cfg = {
+    language: 'vi', theme: 'adaptive', greeting_name: 'Bạn',
+    dock_icon_size: 32, dock_magnification: 1.4, dock_position: 'bottom', bar_height: 40,
+    dock_order: ['apps', 'media', 'wallpaper', 'hw', 'insights', 'sys', 'clock'],
+    clock_24h: true, marquee_titles: true, album_color: true,
+    show_media_pill: true, show_wallpaper_island: true,
+    show_tray_pill: true, show_lang_pill: true,
+    show_peripherals_on_dock: true,
+    show_ai_limits_on_dock: true,
+    ai_dock_style: 'logo_pct', ai_count_mode: 'left',
+    show_weather_on_dock: true, weather_city: '', weather_unit: 'c',
+    show_github_on_dock: true, github_username: '',
+    show_screen_time_on_dock: true, screen_time_enabled: true,
+    pinned_tray_apps: [],
+    dock_shape: 'islands', dock_alignment: 'center', dock_full_width: false,
+    dock_pin_system_right: false, dock_island_gap: 8, dock_icon_gap: 6,
+    dock_corner_radius: 14, dock_lock_drag: false, dock_auto_hide: false,
+    magnify_icons: true, show_app_labels: true, middle_click_closes: false,
+    show_window_previews: true, show_pill_notifications: true,
+    detect_otp_on_pill: true, detect_screenshots_on_pill: true,
+    glass_style: 'live', glass_tint: 0.82, accent_color: '',
+    motion_style: 'springy', motion_speed: 'normal',
+    hardware: { show_in_dock: true },
+  };
+  let apps = [];
+  let peripherals = { devices: [], connected_count: 0, last_scan_time: '' };
+  let lastPeriphSig = '';
+  let aiLimits = { providers: [], last_scan_time: '' };
+  let lastAiSig = '';
+  let weather = { status: 'loading', temp: 0, code: 0, is_day: true, unit: 'c', city: '' };
+  let github = { status: 'unconfigured', username: '', unread_notifications: null, recent_pushes_7d: 0 };
+  let screenTime = { enabled: true, total_secs_today: 0, active_app: '' };
+  let bgAppsCache = [];
+  let lastAppsSig = '';
+  let system = null;
+  let media = { has_media: false, title: '', artist: '', app_id: '', status: 'stopped', thumbnail_data_uri: null };
+  let lastMediaSig = '';
+  let activeAlert = null;
+  let alertTimer = null;
+  let previewTimer = null;
+  let lastWidthSent = 0;
+  let lastContentWidthSent = 0;
+  let ctxMenuOpen = false;
+  let lastCaptureSent = false;
+
+  function tempClass(c) {
+    if (c == null) return 'r-temp';
+    if (c >= 78) return 'r-temp hot';
+    if (c >= 60) return 'r-temp warm';
+    return 'r-temp';
+  }
+
+  // Smooth's exact Lens hover magnification (crates/compose/src/parts.rs:277-309):
+  // slots never resize; only the icon visual scales from center bottom using cubic smoothstep.
+  const LENS_REACH = 92;
+  const startBtn = document.getElementById('startBtn');
+  let lensX = 0;
+  let lensK = 0;
+  let lensTargetK = 0;
+  let lensLastTs = 0;
+  let lensRafId = null;
+
+  function applyLens() {
+    const maxScale = cfg.magnify_icons === false ? 1.0 : (cfg.dock_magnification || 1.4);
+    const grow = Math.max(0, maxScale - 1);
+    const items = Array.from(appsList.querySelectorAll('.dock-item'));
+    const targets = [
+      { host: startBtn, visual: startBtn },
+      ...items.map((el) => ({ host: el, visual: el.querySelector('.dock-icon-box') || el })),
+    ];
+
+    for (const { host, visual } of targets) {
+      if (lensK <= 0.001) {
+        visual.style.transform = '';
+        host.style.zIndex = '';
+        continue;
+      }
+      const r = host.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const near = Math.max(0, 1 - Math.abs(cx - lensX) / LENS_REACH);
+      const smooth = near * near * (3 - 2 * near);
+      const s = 1 + lensK * grow * smooth;
+      visual.style.transform = smooth > 0.001 ? `scale(${s.toFixed(4)})` : '';
+      host.style.zIndex = smooth > 0.01 ? String(Math.round(smooth * 20)) : '';
+    }
+  }
+
+  function lensTick(ts) {
+    if (!lensLastTs) lensLastTs = ts;
+    const dt = Math.min(64, ts - lensLastTs);
+    lensLastTs = ts;
+    const step = dt / 140;
+    if (lensK < lensTargetK) lensK = Math.min(lensTargetK, lensK + step);
+    else if (lensK > lensTargetK) lensK = Math.max(lensTargetK, lensK - step);
+    applyLens();
+    if (lensK !== lensTargetK) {
+      lensRafId = requestAnimationFrame(lensTick);
+    } else {
+      lensRafId = null;
+      lensLastTs = 0;
+    }
+  }
+
+  function startLensLoop() {
+    if (!lensRafId) lensRafId = requestAnimationFrame(lensTick);
+  }
+
+  appsIsland.addEventListener('mouseenter', (e) => {
+    lensX = e.clientX;
+    lensTargetK = 1;
+    startLensLoop();
+  });
+  appsIsland.addEventListener('mousemove', (e) => {
+    lensX = e.clientX;
+    lensTargetK = 1;
+    if (!lensRafId) applyLens();
+  });
+  appsIsland.addEventListener('mouseleave', () => {
+    lensTargetK = 0;
+    startLensLoop();
+    if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+    sendCmd('HideWindowPreviews');
+  });
+  window.addEventListener('blur', () => {
+    closeContextMenu();
+    lensTargetK = 0;
+    startLensLoop();
+    if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+    sendCmd('HideWindowPreviews');
+  });
+
+  window.__velaDockLeave = () => {
+    if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+    sendCmd('HideWindowPreviews');
+    if (!ctxMenuOpen && !(dragState && dragState.active)) {
+      lensTargetK = 0;
+      startLensLoop();
+    }
+  };
+
+  function syncDockCapture() {
+    const active = ctxMenuOpen || Boolean(dragState && dragState.active);
+    if (active !== lastCaptureSent) {
+      lastCaptureSent = active;
+      sendCmd('SetDockCapture', { active });
+    }
+  }
+
+  function closeContextMenu() {
+    if (!ctxMenuOpen) return;
+    ctxMenuOpen = false;
+    ctxMenu.classList.remove('open');
+    syncDockCapture();
+  }
+
+  let appsScrollTimer = null;
+
+  function measureDockNaturalWidth() {
+    const cs = getComputedStyle(dockShell);
+    const gap = parseFloat(cs.columnGap || cs.gap) || 0;
+    const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const visible = Array.from(dockShell.children).filter((el) => getComputedStyle(el).display !== 'none');
+    let total = pad + Math.max(0, visible.length - 1) * gap;
+    for (const el of visible) total += el.getBoundingClientRect().width;
+    const isScroll = appsList.classList.contains('scrollable');
+    const appsOverflow = isScroll ? Math.max(0, appsList.scrollWidth - appsList.clientWidth) : 0;
+    const appsNaturalWidth = Math.ceil(
+      isScroll ? Math.max(0, appsList.scrollWidth - 20) : appsList.getBoundingClientRect().width
+    );
+    return { naturalWidth: Math.ceil(total + appsOverflow), appsNaturalWidth };
+  }
+
+  function syncAppsScroll() {
+    const { naturalWidth, appsNaturalWidth } = measureDockNaturalWidth();
+    const winW = window.innerWidth;
+    if (naturalWidth > winW - 8 && winW > 0) {
+      const otherW = Math.max(0, naturalWidth - appsNaturalWidth);
+      const avail = Math.max(120, Math.floor(winW - 16 - otherW));
+      if (appsNaturalWidth > avail) {
+        appsList.classList.add('scrollable');
+        appsList.style.maxWidth = `${avail + 20}px`;
+        return;
+      }
+    }
+    appsList.classList.remove('scrollable');
+    appsList.style.maxWidth = '';
+  }
+
+  window.addEventListener('resize', syncAppsScroll);
+  appsList.addEventListener('wheel', (e) => {
+    if (appsList.classList.contains('scrollable') && e.deltaY !== 0) {
+      e.preventDefault();
+      appsList.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  function reportWidth() {
+    requestAnimationFrame(() => {
+      const extra = 64; // crisp margin for edge tooltips & shadows without excessive empty space
+      const contentWidth = measureDockNaturalWidth().naturalWidth;
+      const target = Math.ceil(contentWidth + extra);
+      if (
+        Math.abs(target - lastWidthSent) > 4 ||
+        Math.abs(contentWidth - lastContentWidthSent) > 2
+      ) {
+        lastWidthSent = target;
+        lastContentWidthSent = contentWidth;
+        sendCmd('ResizeDock', { width: target, content_width: contentWidth });
+      }
+      clearTimeout(appsScrollTimer);
+      appsScrollTimer = setTimeout(syncAppsScroll, 120);
+    });
+  }
+
+  window.__velaDockAutoHide = (revealed) => {
+    document.body.classList.toggle('auto-hidden', cfg.dock_auto_hide === true && !revealed);
+  };
+
+  function applyDockOrder(order) {
+    if (!Array.isArray(order)) return;
+    const map = {};
+    for (const el of dockShell.querySelectorAll('[data-island]')) {
+      map[el.dataset.island] = el;
+    }
+    for (const id of order) {
+      if (map[id]) dockShell.appendChild(map[id]);
+    }
+    const wEl = document.getElementById('weatherPill');
+    const ptEl = document.getElementById('pinnedTrayPill');
+    const sysEl = document.getElementById('sysPill');
+    if (sysEl) {
+      for (const extra of [wEl, ptEl]) {
+        if (extra) dockShell.insertBefore(extra, sysEl);
+      }
+    }
+  }
+
+  function syncSegmentDividers(container) {
+    if (!container) return false;
+    const kids = Array.from(container.children);
+    let lastVisibleSep = null;
+    let seenVisibleSeg = false;
+    for (const el of kids) {
+      if (el.classList.contains('pill-sep')) {
+        el.style.display = 'none';
+        lastVisibleSep = seenVisibleSeg ? el : null;
+      } else if (el.classList.contains('pill-seg')) {
+        const vis = el.style.display !== 'none';
+        if (vis) {
+          if (seenVisibleSeg && lastVisibleSep) lastVisibleSep.style.display = 'block';
+          seenVisibleSeg = true;
+          lastVisibleSep = null;
+        }
+      }
+    }
+    return seenVisibleSeg;
+  }
+
+  function syncHwPill() {
+    const pill = document.getElementById('hwPill');
+    const hwSec = document.getElementById('hwSection');
+    if (!pill || !hwSec) return;
+    hwSec.style.display = cfg.hardware.show_in_dock ? 'inline-flex' : 'none';
+    pill.style.display = syncSegmentDividers(pill) ? 'flex' : 'none';
+  }
+
+  function syncSysPill() {
+    const pill = document.getElementById('sysPill');
+    const trayEl = document.getElementById('traySeg');
+    const langEl = document.getElementById('langSeg');
+    if (!pill) return;
+    if (trayEl) trayEl.style.display = cfg.show_tray_pill === false ? 'none' : 'inline-flex';
+    if (langEl) langEl.style.display = cfg.show_lang_pill === false ? 'none' : 'inline-flex';
+    pill.style.display = syncSegmentDividers(pill) ? 'flex' : 'none';
+  }
+
+  function syncInsightsPill() {
+    const pill = document.getElementById('insightsPill');
+    if (!pill) return;
+    pill.style.display = syncSegmentDividers(pill) ? 'flex' : 'none';
+  }
+
+  function currentDockOrder() {
+    return Array.from(dockShell.querySelectorAll('[data-island]')).map((el) => el.dataset.island);
+  }
+
+  // Smooth drag-to-reorder Dock islands (pointer drag past neighbor swaps live).
+  let dragState = null;
+  let suppressClickUntil = 0;
+
+  dockShell.addEventListener('dragstart', (e) => e.preventDefault());
+
+  dockShell.addEventListener('click', (e) => {
+    if (Date.now() < suppressClickUntil) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+
+  dockShell.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return; // Touch gestures handled separately for swipe scrolling.
+    if (cfg.dock_lock_drag === true) return;
+    if (e.button !== 0 || e.target.closest('.mp-hover-ctrls') || e.target.closest('.ptray-btn')) return;
+    const isl = e.target.closest('[data-island]');
+    if (!isl) return;
+    dragState = { isl, startX: e.clientX, pid: e.pointerId, active: false, startOrder: currentDockOrder().join(',') };
+  });
+
+  // Touch swipe support on Dock: horizontal swipe scrolls apps list; vertical swipe reveals/hides.
+  let dockTouch = null;
+  dockShell.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    dockTouch = { x: e.clientX, y: e.clientY, scrollLeft: appsList.scrollLeft };
+  });
+  dockShell.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch' || !dockTouch) return;
+    const dx = e.clientX - dockTouch.x;
+    if (Math.abs(dx) > 6 && appsList.scrollWidth > appsList.clientWidth) {
+      appsList.scrollLeft = dockTouch.scrollLeft - dx;
+    }
+  });
+  dockShell.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch' || !dockTouch) return;
+    const dy = e.clientY - dockTouch.y;
+    if (dy < -36 && cfg.dock_auto_hide) window.__velaDockAutoHide(true);
+    else if (dy > 36 && cfg.dock_auto_hide) window.__velaDockAutoHide(false);
+    dockTouch = null;
+  });
+  dockShell.addEventListener('pointercancel', () => { dockTouch = null; });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.pid) return;
+    const dx = e.clientX - dragState.startX;
+    if (!dragState.active) {
+      if (Math.abs(dx) < 10) return;
+      dragState.active = true;
+      syncDockCapture();
+      dragState.isl.classList.add('dragging');
+      try { dockShell.setPointerCapture(dragState.pid); } catch (_) {}
+      suppressClickUntil = Date.now() + 500;
+    }
+    const siblings = Array.from(dockShell.querySelectorAll('[data-island]'))
+      .filter((el) => el !== dragState.isl && getComputedStyle(el).display !== 'none');
+    for (const sib of siblings) {
+      const r = sib.getBoundingClientRect();
+      const mid = r.left + r.width / 2;
+      const myRect = dragState.isl.getBoundingClientRect();
+      const myMid = myRect.left + myRect.width / 2;
+      if (myMid < mid && e.clientX > mid) {
+        dockShell.insertBefore(dragState.isl, sib.nextSibling);
+        break;
+      } else if (myMid > mid && e.clientX < mid) {
+        dockShell.insertBefore(dragState.isl, sib);
+        break;
+      }
+    }
+  });
+
+  const endIslandDrag = (e) => {
+    if (!dragState || (e && e.pointerId !== dragState.pid)) return;
+    const st = dragState;
+    dragState = null;
+    syncDockCapture();
+    if (st.active) {
+      st.isl.classList.remove('dragging');
+      try { dockShell.releasePointerCapture(st.pid); } catch (_) {}
+      suppressClickUntil = Date.now() + 260;
+      const nextOrder = currentDockOrder();
+      if (nextOrder.join(',') !== st.startOrder) {
+        cfg.dock_order = nextOrder;
+        sendCmd('ReorderDock', { order: nextOrder });
+      }
+    }
+  };
+  window.addEventListener('pointerup', endIslandDrag);
+  window.addEventListener('pointercancel', endIslandDrag);
+
+  function renderApps(force) {
+    const barH = Math.max(36, Math.min(68, cfg.bar_height || 40));
+    const base = Math.min(cfg.dock_icon_size || 32, barH - 8);
+    document.documentElement.style.setProperty('--bar-h', `${barH}px`);
+    document.documentElement.style.setProperty('--icon-sz', `${base}px`);
+    const maxScale = cfg.dock_magnification || 1.4;
+    startBtn.style.width = `${base}px`;
+    startBtn.style.height = `${base}px`;
+    appsList.style.width = '';
+
+    const sig = `${base}|${maxScale}|${cfg.show_window_previews !== false ? 1 : 0}|` + apps.map(a => `${a.id}:${a.running?1:0}:${a.active?1:0}:${a.pinned?1:0}:${a.window_count||0}:${a.primary_hwnd||0}:${a.icon_data_uri?a.icon_data_uri.length:0}`).join(',');
+    if (!force && sig === lastAppsSig) return;
+    lastAppsSig = sig;
+    appsList.innerHTML = apps.map((a, idx) => {
+      const iconHtml = a.icon_data_uri
+        ? `<img src="${a.icon_data_uri}" alt="${escHtml(a.name)}">`
+        : `<span class="fallback-glyph">${escHtml((a.name || 'A').charAt(0).toUpperCase())}</span>`;
+      const showTooltip = cfg.show_app_labels !== false && !(a.running && cfg.show_window_previews !== false);
+      return `
+        <div class="dock-item ${a.active ? 'active' : ''} ${a.window_count > 1 ? 'multi' : ''}" data-idx="${idx}" style="width:${base}px;height:${base}px">
+          ${showTooltip ? `<div class="tooltip">${escHtml(a.name)}</div>` : ''}
+          <div class="dock-icon-box">${iconHtml}</div>
+          ${a.window_count > 1 ? `<span class="win-badge tabular">${a.window_count}</span>` : ''}
+          ${a.running ? '<span class="run-dot"></span>' : ''}
+        </div>`;
+    }).join('');
+
+    appsList.querySelectorAll('.dock-item').forEach((el) => {
+      const app = apps[Number(el.dataset.idx)];
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button === 0) el.classList.add('pressing');
+      });
+      const release = () => el.classList.remove('pressing');
+      el.addEventListener('pointerup', release);
+      el.addEventListener('mouseenter', () => {
+        if (!app.running || cfg.show_window_previews === false || ctxMenuOpen) return;
+        if (previewTimer) clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => {
+          previewTimer = null;
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const ratio = Math.max(0.05, Math.min(0.95, cx / Math.max(1, window.innerWidth)));
+          sendCmd('RequestWindowPreviews', { app_id: app.id, anchor_x_ratio: ratio });
+        }, 240);
+      });
+      el.addEventListener('mouseleave', () => {
+        release();
+        if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+        if (app.running) sendCmd('HideWindowPreviews');
+      });
+      el.addEventListener('click', () => {
+        if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+        sendCmd('ForceHideWindowPreviews');
+        if (cfg.motion_style !== 'calm') {
+          el.classList.remove('hopping');
+          void el.offsetWidth;
+          el.classList.add('hopping');
+        }
+        sendCmd('ActivateApp', { hwnd: app.primary_hwnd, exe_path: app.exe_path, args: app.args || '' });
+      });
+      el.addEventListener('auxclick', (e) => {
+        if (e.button === 1) {
+          if (cfg.middle_click_closes && app.primary_hwnd) sendCmd('CloseWindow', { hwnd: app.primary_hwnd });
+          else sendCmd('LaunchNewWindow', { exe_path: app.exe_path, args: app.args || '' });
+        }
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+        sendCmd('ForceHideWindowPreviews');
+        openContextMenu(e.clientX, e.clientY, app);
+      });
+    });
+
+    if (lensK > 0.001) applyLens();
+    reportWidth();
+  }
+
+  function openContextMenu(x, y, app) {
+    ctxMenu.innerHTML = `
+      <button class="ctx-item" id="cmNew">Mở cửa sổ mới</button>
+      <button class="ctx-item" id="cmPin">${app.pinned ? 'Bỏ ghim khỏi Dock' : 'Ghim vào Dock'}</button>
+      ${app.running && app.primary_hwnd ? '<button class="ctx-item danger" id="cmClose">Đóng cửa sổ</button>' : ''}
+    `;
+    ctxMenu.style.left = `${Math.min(x, window.innerWidth - 170)}px`;
+    ctxMenu.style.top = `${Math.max(6, y - 96)}px`;
+    ctxMenu.classList.add('open');
+    ctxMenuOpen = true;
+    syncDockCapture();
+
+    document.getElementById('cmNew').onclick = () => { closeContextMenu(); sendCmd('LaunchNewWindow', { exe_path: app.exe_path, args: app.args || '' }); };
+    document.getElementById('cmPin').onclick = () => {
+      closeContextMenu();
+      sendCmd('TogglePinApp', { app: { id: app.id, name: app.name, path: app.exe_path, args: app.args || '' } });
+    };
+    const closeBtn = document.getElementById('cmClose');
+    if (closeBtn) {
+      closeBtn.onclick = () => { closeContextMenu(); sendCmd('CloseWindow', { hwnd: app.primary_hwnd }); };
+    }
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.ctx-menu')) closeContextMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeContextMenu();
+  });
+
+  const mediaPill = document.getElementById('mediaPill');
+  function clearActiveAlert() {
+    activeAlert = null;
+    if (alertTimer) { clearTimeout(alertTimer); alertTimer = null; }
+    mediaPill.classList.remove('has-alert', 'kind-otp', 'kind-screenshot', 'kind-notification');
+    renderMediaPill(true);
+  }
+  function renderMediaPill(force) {
+    if (activeAlert) {
+      const a = activeAlert;
+      mediaPill.classList.remove('has-media', 'kind-otp', 'kind-screenshot', 'kind-notification');
+      mediaPill.classList.add('has-alert', `kind-${a.kind}`);
+      let badgeHtml = ICONS.bell;
+      let titleHtml = escHtml(a.title || a.app_name);
+      let subHtml = escHtml(a.body || a.app_name);
+      let actHtml = '';
+      if (a.kind === 'otp') {
+        badgeHtml = ICONS.shieldKey;
+        titleHtml = `<span class="tabular" style="letter-spacing:0.08em;color:#fbbf24">${escHtml(a.otp_code || '')}</span>`;
+        subHtml = escHtml(a.app_name || 'Mã OTP');
+        actHtml = `<button class="mp-alert-act" id="mpAlertAct">Copy</button>`;
+      } else if (a.kind === 'screenshot') {
+        badgeHtml = a.thumb_data_uri ? `<img src="${a.thumb_data_uri}" alt="">` : ICONS.camera;
+        titleHtml = 'Ảnh chụp mới';
+        subHtml = escHtml(a.body || a.title || 'Screenshot');
+        if (a.file_path) actHtml = `<button class="mp-alert-act" id="mpAlertAct">Mở</button>`;
+      }
+      mediaPill.title = `${a.app_name}: ${a.title} ${a.body}`;
+      mediaPill.innerHTML = `
+        <div class="mp-alert-badge">${badgeHtml}</div>
+        <div class="mp-text">
+          <div class="mp-title">${titleHtml}</div>
+          <div class="mp-sub">${subHtml}</div>
+        </div>
+        ${actHtml}
+        <button class="mp-alert-x" id="mpAlertX" title="Đóng">${ICONS.close}</button>
+        <div class="mp-alert-bar" id="mpAlertBar"></div>`;
+      const actBtn = document.getElementById('mpAlertAct');
+      if (actBtn) {
+        actBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (a.kind === 'otp' && a.otp_code) sendCmd('CopyOtp', { code: a.otp_code, alert_id: a.id });
+          else if (a.kind === 'screenshot' && a.file_path) sendCmd('OpenAlertFile', { path: a.file_path });
+          clearActiveAlert();
+        };
+      }
+      document.getElementById('mpAlertX').onclick = (e) => {
+        e.stopPropagation();
+        sendCmd('DismissPillAlert', { id: a.id });
+        clearActiveAlert();
+      };
+      requestAnimationFrame(() => {
+        const bar = document.getElementById('mpAlertBar');
+        if (bar) {
+          bar.style.transition = `width ${(a.ttl_secs || 12) * 1000}ms linear`;
+          bar.style.width = '0%';
+        }
+      });
+      return;
+    }
+    mediaPill.classList.remove('has-alert', 'kind-otp', 'kind-screenshot', 'kind-notification');
+    const sig = `${media.has_media}|${media.title}|${media.artist}|${media.status}|${media.thumbnail_data_uri ? media.thumbnail_data_uri.length : 0}|${cfg.greeting_name}|${cfg.marquee_titles}`;
+    if (!force && sig === lastMediaSig) return;
+    lastMediaSig = sig;
+    if (!media.has_media) {
+      mediaPill.classList.remove('has-media');
+      mediaPill.title = 'Chưa có video / nhạc đang phát';
+      const name = cfg.greeting_name || 'Bạn';
+      mediaPill.innerHTML = `
+        <span class="mp-idle-dot"></span>
+        <div class="mp-text">
+          <div class="mp-title">${t(cfg.language || 'vi', 'hello')} ${escHtml(name)}</div>
+          <div class="mp-sub">${t(cfg.language || 'vi', 'mediaIdleSub')}</div>
+        </div>`;
+      return;
+    }
+    mediaPill.classList.add('has-media');
+    const playing = media.status === 'playing';
+    const art = media.thumbnail_data_uri ? `<img src="${media.thumbnail_data_uri}" alt="" draggable="false">` : ICONS.music;
+    const sub = media.artist || media.app_id || (playing ? 'Đang phát' : 'Tạm dừng');
+    mediaPill.title = `${media.title} — ${sub}`;
+    mediaPill.innerHTML = `
+      <div class="mp-art">${art}</div>
+      <div class="mp-text">
+        <div class="mp-title-wrap"><span class="mp-title" id="mpTitleEl">${escHtml(media.title)}</span></div>
+        <div class="mp-sub">${escHtml(sub)}</div>
+      </div>
+      <div class="eq-wave ${playing ? 'playing' : ''}"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="mp-hover-ctrls">
+        <button class="mp-btn" id="mpPrev" title="Trước">${ICONS.prev}</button>
+        <button class="mp-btn" id="mpPlay" title="Phát/Dừng">${playing ? ICONS.pause : ICONS.play}</button>
+        <button class="mp-btn" id="mpNext" title="Sau">${ICONS.next}</button>
+      </div>`;
+    document.getElementById('mpPrev').onclick = (e) => { e.stopPropagation(); sendCmd('MediaPrev'); };
+    document.getElementById('mpPlay').onclick = (e) => { e.stopPropagation(); sendCmd('MediaPlayPause'); };
+    document.getElementById('mpNext').onclick = (e) => { e.stopPropagation(); sendCmd('MediaNext'); };
+    requestAnimationFrame(() => {
+      const te = document.getElementById('mpTitleEl');
+      if (te && te.parentElement && cfg.marquee_titles !== false) {
+        const overflow = te.scrollWidth - te.parentElement.clientWidth;
+        if (overflow > 6) {
+          te.style.setProperty('--scroll-dist', `${overflow + 10}px`);
+          te.classList.add('marquee');
+        }
+      }
+    });
+  }
+  mediaPill.onclick = () => {
+    if (activeAlert) {
+      if (activeAlert.kind === 'otp' && activeAlert.otp_code) {
+        sendCmd('CopyOtp', { code: activeAlert.otp_code, alert_id: activeAlert.id });
+      } else if (activeAlert.kind === 'screenshot' && activeAlert.file_path) {
+        sendCmd('OpenAlertFile', { path: activeAlert.file_path });
+      }
+      clearActiveAlert();
+      return;
+    }
+    if (media.has_media) sendCmd('MediaPlayPause');
+    else sendCmd('OpenFlyout', { panel: 'calendar', anchor: 'right' });
+  };
+
+  document.getElementById('wallpaperPill').onclick = () => sendCmd('OpenFlyout', { panel: 'wallpaper', anchor: 'right' });
+  document.getElementById('startBtn').onclick = () => sendCmd('OpenStartMenu');
+  document.getElementById('hwSection').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'hardware', anchor: 'right' }); };
+  document.getElementById('periphSection').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'peripherals', anchor: 'right' }); };
+  document.getElementById('traySeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'tray_apps', anchor: 'right' }); };
+  document.getElementById('langSeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'keyboard', anchor: 'right' }); };
+  document.getElementById('langSeg').addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sendCmd('CycleKeyboardLayout');
+  });
+  document.getElementById('aiSeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'ai_limits', anchor: 'right' }); };
+  document.getElementById('weatherPill').onclick = () => sendCmd('OpenFlyout', { panel: 'weather', anchor: 'right' });
+  document.getElementById('githubSeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'github', anchor: 'right' }); };
+  document.getElementById('screenTimeSeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'screen_time', anchor: 'right' }); };
+  document.getElementById('sysStatusSeg').onclick = (e) => { e.stopPropagation(); sendCmd('OpenFlyout', { panel: 'quick_settings', anchor: 'right' }); };
+  document.getElementById('sysStatusSeg').addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 4 : -4;
+    const nextVol = Math.max(0, Math.min(100, (audioState.master_volume || 0) + delta));
+    audioState.master_volume = nextVol;
+    audioState.master_muted = nextVol === 0;
+    updateVolSvg(icVolEl, audioState.master_volume, audioState.master_muted);
+    document.getElementById('sysStatusSeg').title = `Âm lượng: ${audioState.master_muted ? 'Mute' : audioState.master_volume + '%'} (cuộn chuột để chỉnh) · ${audioState.default_device_name || ''}`;
+    sendCmd('AdjustMasterVolume', { delta });
+  }, { passive: false });
+  document.getElementById('clockPill').onclick = () => sendCmd('OpenFlyout', { panel: 'calendar', anchor: 'right' });
+
+  function updateClock() {
+    const now = new Date();
+    const m = String(now.getMinutes()).padStart(2, '0');
+    let hStr;
+    if (cfg.clock_24h === false) {
+      const h12 = now.getHours() % 12 || 12;
+      hStr = `${h12}:${m}`;
+    } else {
+      hStr = `${String(now.getHours()).padStart(2, '0')}:${m}`;
+    }
+    document.getElementById('dTime').textContent = hStr;
+    const days = window.I18N[cfg.language]?.daysShort || window.I18N.vi.daysShort;
+    document.getElementById('dDate').textContent = `${days[now.getDay()]} ${now.getDate()}/${now.getMonth() + 1}`;
+  }
+  updateClock();
+  setInterval(updateClock, 10000);
+
+  function renderPeriphPill(force) {
+    const el = document.getElementById('periphSection');
+    if (!el) return;
+    if (cfg.show_peripherals_on_dock === false) {
+      if (el.style.display !== 'none') {
+        el.style.display = 'none';
+        lastPeriphSig = 'hidden';
+        syncHwPill();
+        reportWidth();
+      }
+      return;
+    }
+    const connected = (peripherals.devices || []).filter((d) => d.connected);
+    connected.sort((a, b) => (b.battery_pct != null ? 1 : 0) - (a.battery_pct != null ? 1 : 0));
+    const shown = connected.slice(0, 3);
+    const sig = shown.map((d) => `${d.id}:${d.battery_pct}:${d.charging_state}:${d.kind}`).join('|');
+    if (!force && sig === lastPeriphSig) return;
+    lastPeriphSig = sig;
+    if (!shown.length) {
+      el.style.display = 'none';
+      syncHwPill();
+      reportWidth();
+      return;
+    }
+    el.innerHTML = shown.map((d) => {
+      const chg = d.charging_state === 'charging' || d.charging_state === 'full';
+      let cls = '';
+      if (chg) cls = 'bat-chg';
+      else if (d.battery_pct != null) {
+        cls = d.battery_pct <= 20 ? 'bat-low' : (d.battery_pct <= 45 ? 'bat-warn' : 'bat-good');
+      }
+      const val = d.battery_pct != null
+        ? `<span class="p-pct">${d.battery_pct}%</span>${chg ? `<span class="p-bolt">${ICONS.bolt}</span>` : ''}`
+        : `<span class="periph-dot"></span>`;
+      return `<span class="periph-chip ${cls}" title="${escHtml(d.name)} · ${d.transport.toUpperCase()}${d.battery_pct != null ? ' · ' + d.battery_pct + '%' : ''}">${peripheralIcon(d.kind)}${val}</span>`;
+    }).join('');
+    el.title = connected.map((d) => `${d.name}${d.battery_pct != null ? ': ' + d.battery_pct + '%' : ' (Online)'}`).join('\n');
+    el.style.display = 'inline-flex';
+    syncHwPill();
+    reportWidth();
+  }
+
+  function renderAiPill(force) {
+    const el = document.getElementById('aiSeg');
+    if (!el) return;
+    if (cfg.show_ai_limits_on_dock === false) {
+      if (el.style.display !== 'none') {
+        el.style.display = 'none';
+        lastAiSig = 'hidden';
+        syncInsightsPill();
+        reportWidth();
+      }
+      return;
+    }
+    const ready = (aiLimits.providers || []).filter((p) => p.status === 'ok' && p.windows && p.windows.length);
+    const style = cfg.ai_dock_style || 'logo_pct';
+    const showUsed = cfg.ai_count_mode === 'used';
+    const sig = `${style}|${showUsed}|` + ready.map((p) => `${p.id}:${Math.round(p.windows[0].used_pct)}`).join(',');
+    if (!force && sig === lastAiSig) return;
+    lastAiSig = sig;
+    if (!ready.length) {
+      el.style.display = 'none';
+      syncInsightsPill();
+      reportWidth();
+      return;
+    }
+    el.innerHTML = ready.slice(0, 3).map((p) => {
+      const w = p.windows.reduce((a, b) => (b.used_pct > a.used_pct ? b : a), p.windows[0]);
+      const val = Math.round(showUsed ? w.used_pct : w.remaining_pct);
+      const cls = w.used_pct >= 90 ? 'low' : (w.used_pct >= 70 ? 'warn' : 'ok');
+      const ic = aiBrandIcon(p.brand);
+      if (style === 'bars') {
+        return `<span class="ai-chip ${cls}" title="${escHtml(p.name)}: ${val}%">${ic}<span class="ai-mini-bar"><i style="width:${Math.max(4, Math.min(100, val))}%"></i></span></span>`;
+      }
+      if (style === 'rings') {
+        const dash = (val / 100 * 37.7).toFixed(1);
+        return `<span class="ai-chip ${cls}" title="${escHtml(p.name)}: ${val}%"><svg class="ai-mini-ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2.2"/><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="${dash} 37.7" transform="rotate(-90 8 8)" stroke-linecap="round"/></svg><span>${val}%</span></span>`;
+      }
+      if (style === 'name_pct') {
+        return `<span class="ai-chip ${cls}" title="${escHtml(p.name)}: ${val}%"><span style="color:var(--text-muted);font-weight:600">${escHtml(p.name.split(' ')[0])}</span><span>${val}%</span></span>`;
+      }
+      return `<span class="ai-chip ${cls}" title="${escHtml(p.name)}: ${val}%">${ic}<span>${val}%</span></span>`;
+    }).join('');
+    el.style.display = 'inline-flex';
+    syncInsightsPill();
+    reportWidth();
+  }
+
+  function fmtShortDur(secs) {
+    const s = Math.max(0, Math.floor(secs || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h${m}m` : `${m}m`;
+  }
+
+  function renderWeatherPill() {
+    const el = document.getElementById('weatherPill');
+    if (!el) return;
+    if (cfg.show_weather_on_dock === false || weather.status !== 'ok') {
+      if (el.style.display !== 'none') { el.style.display = 'none'; reportWidth(); }
+      return;
+    }
+    const u = weather.unit === 'f' ? '°F' : '°C';
+    el.innerHTML = `${weatherIconForCode(weather.code, weather.is_day)}<span>${Math.round(weather.temp)}${u}</span>`;
+    el.title = `${weather.city || 'Weather'} · ${weather.condition || ''} (${Math.round(weather.temp)}${u})`;
+    el.style.display = 'flex';
+    reportWidth();
+  }
+
+  function renderGitHubPill() {
+    const el = document.getElementById('githubSeg');
+    if (!el) return;
+    if (cfg.show_github_on_dock === false || github.status === 'unconfigured') {
+      if (el.style.display !== 'none') {
+        el.style.display = 'none';
+        syncInsightsPill();
+        reportWidth();
+      }
+      return;
+    }
+    const unread = github.unread_notifications;
+    const badge = unread && unread > 0 ? `<span class="util-badge">${unread > 99 ? '99+' : unread}</span>` : '';
+    const txt = github.status === 'ok' ? `${github.recent_pushes_7d || 0}` : '!';
+    el.innerHTML = `${ICONS.github}<span>${txt}</span>${badge}`;
+    el.title = github.username ? `GitHub @${github.username} · ${github.recent_pushes_7d || 0} commits / 7 ngày` : 'GitHub Activity';
+    el.style.display = 'inline-flex';
+    syncInsightsPill();
+    reportWidth();
+  }
+
+  function renderScreenTimePill() {
+    const el = document.getElementById('screenTimeSeg');
+    if (!el) return;
+    if (cfg.show_screen_time_on_dock === false || cfg.screen_time_enabled === false) {
+      if (el.style.display !== 'none') {
+        el.style.display = 'none';
+        syncInsightsPill();
+        reportWidth();
+      }
+      return;
+    }
+    el.innerHTML = `${ICONS.hourglass}<span>${fmtShortDur(screenTime.total_secs_today)}</span>`;
+    el.title = `Screen Time hôm nay: ${fmtShortDur(screenTime.total_secs_today)}${screenTime.active_app ? ' · ' + screenTime.active_app : ''}`;
+    el.style.display = 'inline-flex';
+    syncInsightsPill();
+    reportWidth();
+  }
+
+  function renderPinnedTrayPill() {
+    const el = document.getElementById('pinnedTrayPill');
+    if (!el) return;
+    const pinned = Array.isArray(cfg.pinned_tray_apps) ? cfg.pinned_tray_apps : [];
+    if (!pinned.length) {
+      if (el.style.display !== 'none') { el.style.display = 'none'; reportWidth(); }
+      return;
+    }
+    const matched = bgAppsCache.filter((a) => {
+      const k = (a.exe_path || a.id || '').replace(/^tray:/i, '').split(/[\\/]/).pop().toLowerCase();
+      return pinned.includes(k);
+    });
+    if (!matched.length) {
+      if (el.style.display !== 'none') { el.style.display = 'none'; reportWidth(); }
+      return;
+    }
+    el.innerHTML = matched.slice(0, 8).map((a, idx) => `
+      <button class="ptray-btn" data-ptidx="${idx}" title="${escHtml(a.tooltip || a.name)}">
+        ${a.icon_data_uri ? `<img src="${a.icon_data_uri}" alt="">` : escHtml((a.name || 'T').charAt(0).toUpperCase())}
+      </button>
+    `).join('');
+    el.querySelectorAll('[data-ptidx]').forEach((btn) => {
+      const app = matched[Number(btn.dataset.ptidx)];
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        sendCmd('OpenBackgroundApp', { exe_path: app.exe_path, pid: app.pid });
+      };
+      btn.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const exeKey = (app.exe_path || '').split(/[\\/]/).pop().toLowerCase();
+        ctxMenu.innerHTML = `
+          <button class="ctx-item" id="ptOpen">Mở ${escHtml(app.name)}</button>
+          <button class="ctx-item" id="ptUnpin">Bỏ ghim khỏi Dock</button>
+          <button class="ctx-item danger" id="ptKill">Thoát tiến trình</button>
+        `;
+        ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 170)}px`;
+        ctxMenu.style.top = `${Math.max(6, e.clientY - 96)}px`;
+        ctxMenu.classList.add('open');
+        ctxMenuOpen = true;
+        syncDockCapture();
+        document.getElementById('ptOpen').onclick = () => { closeContextMenu(); sendCmd('OpenBackgroundApp', { exe_path: app.exe_path, pid: app.pid }); };
+        document.getElementById('ptUnpin').onclick = () => { closeContextMenu(); sendCmd('TogglePinTrayApp', { exe_key: exeKey }); };
+        document.getElementById('ptKill').onclick = () => { closeContextMenu(); sendCmd('TerminateBackgroundApp', { pid: app.pid }); };
+      };
+    });
+    el.style.display = 'flex';
+    reportWidth();
+  }
+
+  function applyLayoutClasses() {
+    document.body.classList.toggle('shape-joined', cfg.dock_shape === 'joined');
+    document.body.classList.toggle('shape-divided', cfg.dock_shape === 'divided');
+    document.body.classList.toggle('full-width', cfg.dock_full_width === true);
+    document.body.classList.toggle('pin-sys-right', cfg.dock_pin_system_right === true);
+    document.body.classList.toggle('align-left', cfg.dock_alignment === 'left');
+    document.body.classList.toggle('align-right', cfg.dock_alignment === 'right');
+    if (cfg.dock_auto_hide !== true) document.body.classList.remove('auto-hidden');
+    document.documentElement.style.setProperty('--island-gap', `${cfg.dock_island_gap ?? 8}px`);
+    document.documentElement.style.setProperty('--icon-gap', `${cfg.dock_icon_gap ?? 6}px`);
+    document.documentElement.style.setProperty('--island-radius', `${cfg.dock_corner_radius ?? 14}px`);
+  }
+
+  onBackendEvent((ev) => {
+    if (ev.type === 'ConfigUpdated') {
+      cfg = ev.payload.config;
+      document.body.classList.toggle('pos-top', cfg.dock_position === 'top');
+      applyLayoutClasses();
+      applyTheme(cfg.theme, system?.accent, cfg);
+      document.getElementById('mediaPill').style.display = cfg.show_media_pill === false ? 'none' : 'flex';
+      document.getElementById('wallpaperPill').style.display = cfg.show_wallpaper_island === false ? 'none' : 'flex';
+      syncHwPill();
+      syncSysPill();
+      if (!dragState && Array.isArray(cfg.dock_order)) applyDockOrder(cfg.dock_order);
+      updateClock();
+      renderMediaPill(true);
+      renderPeriphPill(true);
+      renderAiPill(true);
+      renderWeatherPill();
+      renderGitHubPill();
+      renderScreenTimePill();
+      renderPinnedTrayPill();
+      renderApps(true);
+    } else if (ev.type === 'Weather') {
+      weather = ev.payload.data || weather;
+      renderWeatherPill();
+    } else if (ev.type === 'GitHub') {
+      github = ev.payload.data || github;
+      renderGitHubPill();
+    } else if (ev.type === 'ScreenTime') {
+      screenTime = ev.payload.data || screenTime;
+      renderScreenTimePill();
+    } else if (ev.type === 'AiLimits') {
+      aiLimits = ev.payload.data || aiLimits;
+      renderAiPill(false);
+    } else if (ev.type === 'Peripherals') {
+      peripherals = ev.payload.data || peripherals;
+      renderPeriphPill(false);
+    } else if (ev.type === 'FlyoutPanel') {
+      startBtn.classList.toggle('open', ev.payload.panel === 'start');
+    } else if (ev.type === 'Media') {
+      media = ev.payload.data;
+      renderMediaPill(false);
+    } else if (ev.type === 'Wallpapers') {
+      const thumb = ev.payload.data?.current_thumb;
+      const wpEl = document.getElementById('wallpaperPill');
+      if (thumb) wpEl.innerHTML = `<img src="${thumb}" alt="wallpaper" draggable="false">`;
+    } else if (ev.type === 'DockApps') {
+      apps = ev.payload.apps;
+      renderApps(false);
+    } else if (ev.type === 'Telemetry') {
+      const t = ev.payload.data;
+      document.getElementById('dUp').textContent = `↑ ${fmtSpeed(t.net_up_bps)}`;
+      document.getElementById('dDown').textContent = `↓ ${fmtSpeed(t.net_down_bps)}`;
+      const cTemp = t.cpu_temp_c != null ? ` ${Math.round(t.cpu_temp_c)}°` : '';
+      const dCpu = document.getElementById('dCpu');
+      dCpu.textContent = `C ${Math.round(t.cpu_pct)}%${cTemp}`;
+      dCpu.parentElement.classList.toggle('has-temp', t.cpu_temp_c != null);
+      document.getElementById('dRam').textContent = `R ${Math.round(t.ram_pct)}%`;
+      document.getElementById('dGpu').textContent = t.gpu_pct != null ? `G ${Math.round(t.gpu_pct)}%` : 'G --';
+      const gt = document.getElementById('dGpuTemp');
+      gt.textContent = t.gpu_temp_c != null ? `${Math.round(t.gpu_temp_c)}°C` : '--°C';
+      gt.className = tempClass(t.gpu_temp_c);
+      const totalBps = (t.net_down_bps || 0) + (t.net_up_bps || 0);
+      netSmoothBps = totalBps > netSmoothBps ? totalBps : netSmoothBps * 0.45 + totalBps * 0.55;
+      netAdapter = t.net_adapter || netAdapter;
+      refreshNetIcon();
+    } else if (ev.type === 'Audio') {
+      const a = ev.payload.data;
+      audioState = {
+        master_volume: a.master_volume,
+        master_muted: a.master_muted,
+        default_device_name: a.default_device_name || '',
+      };
+      updateVolSvg(icVolEl, audioState.master_volume, audioState.master_muted);
+      document.getElementById('sysStatusSeg').title = `Âm lượng: ${audioState.master_muted ? 'Mute' : audioState.master_volume + '%'} (cuộn chuột để chỉnh) · ${audioState.default_device_name}`;
+    } else if (ev.type === 'AudioLevel') {
+      audioState.master_volume = ev.payload.master_volume;
+      audioState.master_muted = ev.payload.master_muted;
+      updateVolSvg(icVolEl, audioState.master_volume, audioState.master_muted);
+      document.getElementById('sysStatusSeg').title = `Âm lượng: ${audioState.master_muted ? 'Mute' : audioState.master_volume + '%'} (cuộn chuột để chỉnh) · ${audioState.default_device_name}`;
+    } else if (ev.type === 'Wifi') {
+      wifiState = {
+        radio_on: ev.payload.data.radio_on,
+        connected_ssid: ev.payload.data.connected_ssid || null,
+      };
+      refreshNetIcon();
+    } else if (ev.type === 'System') {
+      system = ev.payload.data;
+      applyTheme(cfg.theme, system.accent, cfg);
+      const b = system.battery;
+      updateBatterySvg(icBatEl, b.pct, b.charging, b.present);
+      document.getElementById('dBat').textContent = b.present ? `${b.pct}%` : 'AC';
+    } else if (ev.type === 'ActiveTheme') {
+      applyTheme(cfg.theme, system?.accent, cfg, ev.payload.pack);
+    } else if (ev.type === 'PillAlert') {
+      const a = ev.payload.alert;
+      if (a) {
+        activeAlert = a;
+        if (alertTimer) clearTimeout(alertTimer);
+        renderMediaPill(true);
+        alertTimer = setTimeout(() => clearActiveAlert(), (a.ttl_secs || 12) * 1000);
+      }
+    } else if (ev.type === 'PillAlertDismiss') {
+      if (activeAlert && activeAlert.id === ev.payload.id) clearActiveAlert();
+    } else if (ev.type === 'BackgroundApps') {
+      bgAppsCache = ev.payload.apps || [];
+      document.getElementById('trayCount').textContent = String(bgAppsCache.length);
+      renderPinnedTrayPill();
+    } else if (ev.type === 'Keyboard') {
+      const kb = ev.payload.data;
+      const el = document.getElementById('langCode');
+      el.textContent = kb.active_code || 'ENG';
+      document.getElementById('langSeg').title = `${kb.active_name || kb.active_code}${kb.ime_app ? ' · ' + kb.ime_app.name : ''} — Bấm để chọn, chuột phải để đổi nhanh`;
+    }
+  });
+
+  sendCmd('Ready', { window: 'dock' });
+})();
+</script>
+</body>
+</html>

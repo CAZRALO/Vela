@@ -1,0 +1,293 @@
+use crate::ipc::{WallpaperItem, WallpaperSnapshot};
+use base64::Engine;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
+use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Foundation::SIZE;
+use windows::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, SelectObject, BITMAP,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
+use windows::Win32::UI::Shell::{
+    DesktopWallpaper, IDesktopWallpaper, IShellItemImageFactory, SHCreateItemFromParsingName,
+    SIIGBF_BIGGERSIZEOK,
+};
+use winreg::enums::HKEY_CURRENT_USER;
+use winreg::RegKey;
+
+fn thumb_cache() -> &'static Mutex<HashMap<(String, Option<SystemTime>, i32, i32), Option<String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<(String, Option<SystemTime>, i32, i32), Option<String>>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn current_wallpaper_path() -> String {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if let Ok(dw) = CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL)
+        {
+            if let Ok(pw) = dw.GetWallpaper(PCWSTR::null()) {
+                let s = pw.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(pw.0 as *const _));
+                if !s.is_empty() && Path::new(&s).is_file() {
+                    return s;
+                }
+            }
+        }
+    }
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey(r"Control Panel\Desktop") {
+        if let Ok(p) = key.get_value::<String, _>("WallPaper") {
+            if !p.is_empty() && Path::new(&p).is_file() {
+                return p;
+            }
+        }
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let tc = Path::new(&appdata).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
+        if tc.is_file() {
+            return tc.to_string_lossy().into_owned();
+        }
+    }
+    String::new()
+}
+
+pub fn set_wallpaper(path: &str) -> bool {
+    if path.is_empty() || !Path::new(path).is_file() {
+        return false;
+    }
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(dw) = CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL)
+        else {
+            return false;
+        };
+        dw.SetWallpaper(PCWSTR::null(), &HSTRING::from(path)).is_ok()
+    }
+}
+
+fn hbitmap_to_png_data_uri(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<String> {
+    if hbmp.0.is_null() {
+        return None;
+    }
+    unsafe {
+        let mut bmp = BITMAP::default();
+        let res = GetObjectW(
+            hbmp.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bmp as *mut BITMAP as *mut _),
+        );
+        if res == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+            return None;
+        }
+        let w = bmp.bmWidth as usize;
+        let h = bmp.bmHeight as usize;
+        let hdc = CreateCompatibleDC(None);
+        if hdc.0.is_null() {
+            return None;
+        }
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w as i32,
+                biHeight: -(h as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bgra = vec![0u8; w * h * 4];
+        let old = SelectObject(hdc, hbmp.into());
+        let lines = GetDIBits(
+            hdc,
+            hbmp,
+            0,
+            h as u32,
+            Some(bgra.as_mut_ptr() as *mut _),
+            &mut bi,
+            DIB_RGB_COLORS,
+        );
+        SelectObject(hdc, old);
+        let _ = DeleteDC(hdc);
+        if lines == 0 {
+            return None;
+        }
+        let mut rgba = vec![0u8; w * h * 4];
+        for i in 0..(w * h) {
+            rgba[i * 4] = bgra[i * 4 + 2];
+            rgba[i * 4 + 1] = bgra[i * 4 + 1];
+            rgba[i * 4 + 2] = bgra[i * 4];
+            rgba[i * 4 + 3] = 255;
+        }
+        let mut png_bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_bytes, w as u32, h as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().ok()?;
+            writer.write_image_data(&rgba).ok()?;
+        }
+        Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png_bytes)
+        ))
+    }
+}
+
+fn direct_image_data_uri(path: &str) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let mime = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.starts_with(b"RIFF") && bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+pub fn thumb_data_uri(path: &str, w: i32, h: i32) -> Option<String> {
+    if path.is_empty() || !Path::new(path).is_file() {
+        return None;
+    }
+    let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+    let key = (path.to_lowercase(), mtime, w, h);
+    if let Ok(cache) = thumb_cache().lock() {
+        if let Some(hit) = cache.get(&key) {
+            return hit.clone();
+        }
+    }
+
+    let mut uri = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(&HSTRING::from(path), None)
+            .ok()
+            .and_then(|factory| {
+                let hbmp = factory
+                    .GetImage(SIZE { cx: w, cy: h }, SIIGBF_BIGGERSIZEOK)
+                    .ok()?;
+                let res = hbitmap_to_png_data_uri(hbmp);
+                let _ = DeleteObject(hbmp.into());
+                res
+            })
+    };
+    if uri.is_none() {
+        uri = direct_image_data_uri(path);
+    }
+
+    if let Ok(mut cache) = thumb_cache().lock() {
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        cache.insert(key, uri.clone());
+    }
+    uri
+}
+
+/// Exact Smooth discovery order: current wallpaper dir (excluding Themes), Pictures\Wallpapers, Windows\Web\Wallpaper\*.
+pub fn discover_wallpaper_paths(max: usize) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let cur = current_wallpaper_path();
+    if !cur.is_empty() {
+        if let Some(parent) = Path::new(&cur).parent() {
+            if !parent.ends_with("Themes") {
+                dirs.push(parent.to_path_buf());
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        dirs.push(Path::new(&home).join(r"Pictures\Wallpapers"));
+    }
+    if let Some(windir) = std::env::var_os("WINDIR") {
+        let web = Path::new(&windir).join(r"Web\Wallpaper");
+        if let Ok(rd) = std::fs::read_dir(web) {
+            for e in rd.flatten() {
+                if e.path().is_dir() {
+                    dirs.push(e.path());
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        let mut v: Vec<String> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().is_some_and(|ext| {
+                        matches!(
+                            ext.to_string_lossy().to_ascii_lowercase().as_str(),
+                            "jpg" | "jpeg" | "png" | "bmp" | "webp"
+                        )
+                    })
+            })
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        for p in v {
+            if !out.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
+                out.push(p);
+            }
+        }
+    }
+    out.truncate(max);
+    out
+}
+
+pub fn get_wallpaper_snapshot(include_items: bool) -> WallpaperSnapshot {
+    let current_path = current_wallpaper_path();
+    let current_thumb = if !current_path.is_empty() {
+        thumb_data_uri(&current_path, 160, 90)
+    } else {
+        None
+    };
+
+    let items = if include_items {
+        discover_wallpaper_paths(24)
+            .into_iter()
+            .map(|path| {
+                let name = Path::new(&path)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone());
+                let active = !current_path.is_empty() && path.eq_ignore_ascii_case(&current_path);
+                let thumb = thumb_data_uri(&path, 210, 118);
+                WallpaperItem {
+                    path,
+                    name,
+                    thumb_data_uri: thumb,
+                    active,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    WallpaperSnapshot {
+        current_path,
+        current_thumb,
+        items,
+    }
+}

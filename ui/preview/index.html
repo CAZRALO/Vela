@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="vi" data-theme="adaptive">
+<head>
+<meta charset="utf-8">
+<style>
+/*__TOKENS_CSS__*/
+html, body {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+.preview-shell {
+  width: 100%;
+  height: 100%;
+  background: var(--glass-bg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(var(--glass-blur, 26px)) saturate(1.4);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+.preview-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  gap: 8px;
+  min-height: 0;
+  align-content: center;
+}
+.win-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  min-width: 0;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms var(--ease);
+}
+.win-card:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.win-card.active {
+  border-color: rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.55);
+}
+.win-hdr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.win-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.win-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.win-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.win-close {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  opacity: 0.72;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.win-close:hover {
+  background: rgba(248, 113, 113, 0.25);
+  color: var(--danger);
+  opacity: 1;
+}
+.win-close svg {
+  width: 11px;
+  height: 11px;
+}
+.win-frame {
+  width: 100%;
+  height: 132px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+}
+[data-theme="frosted-light"] .win-frame {
+  background: rgba(15, 23, 42, 0.08);
+}
+.win-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.win-min-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 8px;
+  text-align: center;
+}
+.win-min-box img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  opacity: 0.88;
+}
+</style>
+</head>
+<body>
+<div class="preview-shell" id="shell">
+  <div class="preview-grid" id="grid"></div>
+</div>
+<script>
+/*__ICONS_JS__*/
+/*__BRIDGE_JS__*/
+(() => {
+  const grid = document.getElementById('grid');
+  let cfg = { theme: 'adaptive', glass_style: 'live', glass_tint: 0.82, accent_color: '', motion_style: 'springy', motion_speed: 'normal' };
+  let system = null;
+
+  window.__velaClearPreview = () => {
+    grid.innerHTML = '';
+  };
+
+  document.body.addEventListener('mouseenter', () => {
+    sendCmd('PreviewHover', { hovered: true });
+  });
+  document.body.addEventListener('mouseleave', () => {
+    sendCmd('PreviewHover', { hovered: false });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') sendCmd('ForceHideWindowPreviews');
+  });
+
+  function renderPreviews(payload) {
+    const items = payload.items || [];
+    if (!items.length) {
+      sendCmd('ForceHideWindowPreviews');
+      return;
+    }
+    const cols = Math.max(1, Math.min(4, items.length));
+    grid.style.setProperty('--cols', String(cols));
+    const appIcon = payload.icon_data_uri || '';
+    const appName = payload.app_name || 'App';
+    grid.innerHTML = items.map((w) => {
+      const title = w.title || appName;
+      const body = w.thumb_data_uri
+        ? `<img src="${w.thumb_data_uri}" alt="${escHtml(title)}" draggable="false">`
+        : `<div class="win-min-box">
+             ${appIcon ? `<img src="${appIcon}" alt="" draggable="false">` : ICONS.monitor}
+             <span>${w.minimized ? 'Đang thu nhỏ' : escHtml(appName)}</span>
+           </div>`;
+      return `
+        <div class="win-card ${w.active ? 'active' : ''}" data-hwnd="${w.hwnd}">
+          <div class="win-hdr">
+            ${appIcon ? `<img class="win-icon" src="${appIcon}" alt="" draggable="false">` : ''}
+            <span class="win-title" title="${escHtml(title)}">${escHtml(title)}</span>
+            ${w.active ? '<span class="win-dot"></span>' : ''}
+            <button class="win-close" data-close="${w.hwnd}" title="Đóng cửa sổ">${ICONS.close}</button>
+          </div>
+          <div class="win-frame">${body}</div>
+        </div>`;
+    }).join('');
+
+    grid.querySelectorAll('.win-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.win-close')) return;
+        sendCmd('FocusWindow', { hwnd: Number(card.dataset.hwnd) });
+      });
+    });
+    grid.querySelectorAll('.win-close').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendCmd('CloseWindow', { hwnd: Number(btn.dataset.close) });
+        if (items.length <= 1) sendCmd('ForceHideWindowPreviews');
+      });
+    });
+  }
+
+  onBackendEvent((ev) => {
+    if (ev.type === 'ConfigUpdated') {
+      cfg = ev.payload.config;
+      applyTheme(cfg.theme, system?.accent, cfg);
+    } else if (ev.type === 'System') {
+      system = ev.payload.data;
+      applyTheme(cfg.theme, system.accent, cfg);
+    } else if (ev.type === 'ActiveTheme') {
+      applyTheme(cfg.theme, system?.accent, cfg, ev.payload.pack);
+    } else if (ev.type === 'WindowPreviews') {
+      renderPreviews(ev.payload);
+    }
+  });
+
+  sendCmd('Ready', { window: 'preview' });
+})();
+</script>
+</body>
+</html>

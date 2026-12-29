@@ -1,0 +1,20 @@
+# Rust build artifacts
+/target/
+
+# Environment & local secrets
+.env
+.env.*
+
+# Local generated graph cache
+graphify-out/
+
+# Logs & temp files
+*.log
+*.tmp
+
+# OS & editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

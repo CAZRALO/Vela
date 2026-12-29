@@ -1,0 +1,69 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Vela"
+    Manufacturer="CAZRALO"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="9F7E3D21-6C48-4B1E-8A5D-2E7B9C1A4D60"
+    Scope="perUser">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Vela is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Vela" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Vela" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="VelaExecutable" Guid="3E1C8B42-7A95-4F0E-912D-5C6A8B3E2F11">
+        <File Id="VelaExe" Source="$(var.ExePath)" KeyPath="yes" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\CAZRALO\Vela"
+          Name="InstallDir"
+          Type="string"
+          Value="[INSTALLFOLDER]" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Shortcuts" Directory="AppMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="A4D92F61-3B7C-4E8A-B620-8F1C3D5E7A22">
+        <Shortcut
+          Id="VelaStartShortcut"
+          Name="Vela"
+          Description="Floating Dock, Dynamic Notch &amp; Desktop Hub"
+          Target="[INSTALLFOLDER]vela.exe"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\CAZRALO\Vela"
+          Name="StartShortcut"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <CustomAction
+      Id="RestoreTaskbarOnUninstall"
+      FileRef="VelaExe"
+      ExeCommand="--restore"
+      Execute="immediate"
+      Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RestoreTaskbarOnUninstall" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Title="Vela" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="Shortcuts" />
+    </Feature>
+  </Package>
+</Wix>
