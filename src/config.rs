@@ -29,6 +29,18 @@ pub struct HardwareBarConfig {
     pub show_temps: bool,
     pub show_in_notch: bool,
     pub show_in_dock: bool,
+    #[serde(default = "default_true")]
+    pub show_disk: bool,
+    #[serde(default = "default_true")]
+    pub show_cpu_temp: bool,
+    #[serde(default = "default_true")]
+    pub show_gpu_temp: bool,
+    #[serde(default = "default_true")]
+    pub show_cpu_freq: bool,
+    #[serde(default = "default_true")]
+    pub show_gpu_freq: bool,
+    #[serde(default)]
+    pub show_cpu_graph: bool,
 }
 
 impl Default for HardwareBarConfig {
@@ -41,6 +53,12 @@ impl Default for HardwareBarConfig {
             show_temps: true,
             show_in_notch: true,
             show_in_dock: true,
+            show_disk: true,
+            show_cpu_temp: true,
+            show_gpu_temp: true,
+            show_cpu_freq: true,
+            show_gpu_freq: true,
+            show_cpu_graph: false,
         }
     }
 }
@@ -68,7 +86,7 @@ fn default_glass_style() -> String {
 }
 
 fn default_glass_tint() -> f64 {
-    0.82
+    0.62
 }
 
 fn default_motion_style() -> String {
@@ -553,11 +571,11 @@ impl AppConfig {
         }
         if !matches!(
             self.glass_style.as_str(),
-            "clear" | "live" | "tinted" | "solid"
+            "clear" | "live" | "mica" | "tinted" | "solid"
         ) {
             self.glass_style = "live".to_string();
         }
-        self.glass_tint = self.glass_tint.clamp(0.30, 0.95);
+        self.glass_tint = self.glass_tint.clamp(0.30, 1.0);
         if !self.accent_color.is_empty() && self.accent_color != "windows" {
             let valid_hex = self.accent_color.len() == 7
                 && self.accent_color.starts_with('#')

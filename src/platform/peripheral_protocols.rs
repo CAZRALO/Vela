@@ -1,20 +1,40 @@
 use crate::ipc::PeripheralDeviceInfo;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(i32)]
 pub enum DeviceKind {
-    Mouse,
-    Keyboard,
-    Headset,
-    Earbuds,
-    Gamepad,
-    Stylus,
-    Speaker,
-    Phone,
-    Generic,
+    Generic = 0,
+    Mouse = 1,
+    Keyboard = 2,
+    Headset = 3,
+    Earbuds = 4,
+    Gamepad = 5,
+    Stylus = 6,
+    Speaker = 7,
+    Phone = 8,
 }
 
 impl DeviceKind {
+    pub fn as_i32(self) -> i32 {
+        self as i32
+    }
+
+    pub fn from_i32(val: i32) -> Self {
+        match val {
+            1 => DeviceKind::Mouse,
+            2 => DeviceKind::Keyboard,
+            3 => DeviceKind::Headset,
+            4 => DeviceKind::Earbuds,
+            5 => DeviceKind::Gamepad,
+            6 => DeviceKind::Stylus,
+            7 => DeviceKind::Speaker,
+            8 => DeviceKind::Phone,
+            _ => DeviceKind::Generic,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             DeviceKind::Mouse => "mouse",
@@ -53,15 +73,39 @@ impl TransportKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[repr(i32)]
 pub enum ChargingKind {
-    Unknown,
-    Discharging,
-    Charging,
-    Full,
+    #[default]
+    Unknown = 0,
+    Discharging = 1,
+    Charging = 2,
+    Full = 3,
 }
 
 impl ChargingKind {
+    pub fn as_i32(self) -> i32 {
+        self as i32
+    }
+
+    pub fn from_i32(val: i32) -> Self {
+        match val {
+            1 => ChargingKind::Discharging,
+            2 => ChargingKind::Charging,
+            3 => ChargingKind::Full,
+            _ => ChargingKind::Unknown,
+        }
+    }
+
+    pub fn parse_str(s: &str) -> Self {
+        match s {
+            "discharging" => ChargingKind::Discharging,
+            "charging" => ChargingKind::Charging,
+            "full" => ChargingKind::Full,
+            _ => ChargingKind::Unknown,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             ChargingKind::Unknown => "unknown",
@@ -1381,6 +1425,18 @@ pub fn aggregate_peripherals(mut candidates: Vec<RawPeripheralCandidate>) -> Vec
                 is_audio: d.is_audio,
                 bt_address: d.bt_address.filter(|&a| a != 0).map(format_bt_address),
                 provider: d.provider,
+                vendor_id: d.vendor_id,
+                product_id: d.product_id,
+                serial_number: d.serial,
+                container_id: d.container_id,
+                estimated_remaining_secs: None,
+                estimate_confidence: "none".to_string(),
+                drain_rate_per_hour: None,
+                recharge_insight: None,
+                last_charged_utc: None,
+                last_known_battery_pct: None,
+                last_known_reading_utc: None,
+                is_battery_cached: false,
             }
         })
         .collect();

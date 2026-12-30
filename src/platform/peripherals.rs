@@ -1,5 +1,13 @@
 use crate::config::AppConfig;
 use crate::ipc::{BackendEvent, PeripheralsSnapshot, PillAlert};
+use crate::platform::peripheral_alert_eval::{
+    AlertDeviceSnapshot, AlertEvaluationService, AlertSettings, AlertSeverity,
+};
+use crate::platform::peripheral_diagnostics::HardwareDiagnosticsService;
+use crate::platform::peripheral_estimator::BatteryEstimatorService;
+use crate::platform::peripheral_history::{
+    BatteryLogEntry, ChargeSession, SqliteBatteryHistoryRepository,
+};
 use crate::platform::peripheral_protocols::{
     aggregate_peripherals, asus_rog_parse_response, classify_device, compx_nordic_build_query,
     compx_nordic_parse_response, corsair_parse_response, extract_bt_address_from_id,
@@ -21,7 +29,7 @@ use crate::platform::peripheral_protocols::{
 };
 use crate::platform::{network, pill_alerts};
 use crate::windows_ui::AppEvent;
-use chrono::Local;
+use chrono::{Duration as ChronoDuration, Local, Utc};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
@@ -35,8 +43,10 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{
 };
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
+use windows::Gaming::Input::Gamepad;
 use windows::Media::Audio::{AudioPlaybackConnection, AudioPlaybackConnectionOpenResultStatus};
 use windows::Storage::Streams::DataReader;
+use windows::System::Power::BatteryStatus;
 use windows::Win32::Devices::Bluetooth::{
     BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindFirstRadio,
     BluetoothFindNextDevice, BluetoothFindNextRadio, BluetoothFindRadioClose,
@@ -162,6 +172,40 @@ pub fn latest_snapshot() -> PeripheralsSnapshot {
     snapshot_cache()
         .lock()
         .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+fn diagnostics() -> &'static HardwareDiagnosticsService {
+    static DIAG: OnceLock<HardwareDiagnosticsService> = OnceLock::new();
+    DIAG.get_or_init(HardwareDiagnosticsService::new)
+}
+
+fn history_repo() -> &'static SqliteBatteryHistoryRepository {
+    static REPO: OnceLock<SqliteBatteryHistoryRepository> = OnceLock::new();
+    REPO.get_or_init(|| {
+        let repo = SqliteBatteryHistoryRepository::new(None);
+        let _ = repo.initialize();
+        let _ = repo.prune_old_logs(30);
+        repo
+    })
+}
+
+#[allow(dead_code)]
+pub fn diagnostics_text() -> String {
+    diagnostics().export_text()
+}
+
+#[allow(dead_code)]
+pub fn get_device_history(device_id: &str, hours: i64) -> Vec<BatteryLogEntry> {
+    history_repo()
+        .get_history(device_id, ChronoDuration::hours(hours.max(1)))
+        .unwrap_or_default()
+}
+
+#[allow(dead_code)]
+pub fn get_charge_sessions(device_id: &str, limit: i64) -> Vec<ChargeSession> {
+    history_repo()
+        .get_charge_sessions(device_id, limit.max(1))
         .unwrap_or_default()
 }
 
@@ -1637,8 +1681,69 @@ fn probe_generic_hid_battery(endpoints: &[HidEndpoint], out: &mut Vec<RawPeriphe
 }
 
 fn scan_gamepads(endpoints: &[HidEndpoint], out: &mut Vec<RawPeripheralCandidate>) {
-    // 1. XInput (Xbox Wireless / USB)
-    for user in 0..4u32 {
+    // 1. Windows.Gaming.Input (ported from PeripheralHub gamepad.rs)
+    let mut wgi_found = false;
+    match Gamepad::Gamepads() {
+        Ok(gamepads) => {
+            for i in 0..gamepads.Size().unwrap_or(0) {
+                let Ok(gp) = gamepads.GetAt(i) else { continue };
+                let mut percent = None;
+                let mut charging = ChargingKind::Unknown;
+
+                if let Ok(report) = gp.TryGetBatteryReport() {
+                    if let (Ok(full_ref), Ok(rem_ref)) = (
+                        report.FullChargeCapacityInMilliwattHours(),
+                        report.RemainingCapacityInMilliwattHours(),
+                    ) {
+                        let full = full_ref.Value().unwrap_or(0);
+                        let rem = rem_ref.Value().unwrap_or(0);
+                        if full > 0 {
+                            let pct = ((rem as f64 * 100.0 / full as f64).round() as i32).clamp(0, 100) as u8;
+                            percent = Some(pct);
+                            charging = match report.Status().ok() {
+                                Some(BatteryStatus::Charging) => ChargingKind::Charging,
+                                Some(BatteryStatus::Discharging) => ChargingKind::Discharging,
+                                Some(BatteryStatus::Idle) => {
+                                    if pct >= 99 { ChargingKind::Full } else { ChargingKind::Discharging }
+                                }
+                                _ => ChargingKind::Unknown,
+                            };
+                        }
+                    }
+                }
+
+                wgi_found = true;
+                out.push(RawPeripheralCandidate {
+                    id: format!("gamepad:wgi:{i}"),
+                    container_id: None,
+                    bt_address: None,
+                    vendor_id: None,
+                    product_id: None,
+                    serial: None,
+                    native_name: format!("Xbox Wireless Controller #{}", i + 1),
+                    kind: DeviceKind::Gamepad,
+                    transport: TransportKind::XboxWireless,
+                    battery_pct: percent,
+                    charging,
+                    voltage_mv: None,
+                    connected: true,
+                    paired: true,
+                    dual_mode: false,
+                    can_toggle: false,
+                    is_audio: false,
+                    provider: "Windows.Gaming.Input".to_string(),
+                    priority: 41,
+                });
+            }
+        }
+        Err(e) => {
+            diagnostics().log("Gamepad Telemetry", format!("WGI Gamepad query skipped: {e}"));
+        }
+    }
+
+    // 2. XInput fallback (Xbox Wireless / USB)
+    if !wgi_found {
+        for user in 0..4u32 {
         let mut bi = XINPUT_BATTERY_INFORMATION::default();
         if unsafe { XInputGetBatteryInformation(user, BATTERY_DEVTYPE_GAMEPAD, &mut bi) } == 0
             && bi.BatteryType != BATTERY_TYPE_DISCONNECTED
@@ -1686,8 +1791,9 @@ fn scan_gamepads(endpoints: &[HidEndpoint], out: &mut Vec<RawPeripheralCandidate
             });
         }
     }
+    }
 
-    // 2. Sony DualSense / DualShock 4 / Nintendo Switch Pro over HID
+    // 3. Sony DualSense / DualShock 4 / Nintendo Switch Pro over HID
     let mut seen = HashSet::new();
     for ep in endpoints {
         let is_sony = ep.vendor_id == VID_SONY
@@ -1954,8 +2060,64 @@ pub fn scan_peripherals(enable_24ghz: bool, enable_ble_gatt: bool) -> Peripheral
         probe_generic_hid_battery(&endpoints, &mut candidates);
     }
 
-    let devices = aggregate_peripherals(candidates);
+    let mut devices = aggregate_peripherals(candidates);
+    let repo = history_repo();
+    let now_utc = Utc::now();
+    let latest_map = repo.get_latest_readings_map().unwrap_or_default();
+    let customizations = repo.get_all_customizations().unwrap_or_default();
+    let estimator = BatteryEstimatorService;
+
+    for dev in &mut devices {
+        if dev.connected {
+            if let Some(pct) = dev.battery_pct {
+                let chg = ChargingKind::parse_str(&dev.charging_state);
+                let mv = dev.voltage_mv.map(|v| v as i32);
+                if let Err(e) = repo.record_reading(&dev.id, pct as i32, chg, mv, now_utc) {
+                    diagnostics().log("BatteryHistory", format!("record_reading failed for {}: {e}", dev.id));
+                }
+            }
+        }
+
+        if let Some(cust) = customizations.get(&dev.id) {
+            dev.last_charged_utc = cust.last_charged_utc.map(|d| d.to_rfc3339());
+        }
+
+        if dev.battery_pct.is_none() {
+            if let Some(last) = latest_map.get(&dev.id) {
+                dev.last_known_battery_pct = Some(last.battery_percent.clamp(0, 100) as u8);
+                dev.last_known_reading_utc = Some(last.timestamp_utc.to_rfc3339());
+                dev.is_battery_cached = true;
+            }
+        } else {
+            dev.last_known_battery_pct = dev.battery_pct;
+            dev.last_known_reading_utc = Some(now_utc.to_rfc3339());
+            dev.is_battery_cached = false;
+        }
+
+        if dev.connected {
+            let history = repo
+                .get_history(&dev.id, ChronoDuration::days(7))
+                .unwrap_or_default();
+            let sessions = repo.get_charge_sessions(&dev.id, 10).unwrap_or_default();
+            let est = estimator.estimate(
+                &history,
+                dev.battery_pct.map(|p| p as i32),
+                ChargingKind::parse_str(&dev.charging_state),
+                Some(&sessions),
+                Some(now_utc),
+            );
+            dev.estimated_remaining_secs = est.estimated_remaining_secs;
+            dev.drain_rate_per_hour = est.drain_rate_per_hour;
+            dev.estimate_confidence = est.confidence.as_str().to_string();
+            dev.recharge_insight = est.recharge_insight;
+        }
+    }
+
     let connected_count = devices.iter().filter(|d| d.connected).count();
+    diagnostics().log(
+        "Scan",
+        format!("Scanned {} devices ({} connected)", devices.len(), connected_count),
+    );
     let snap = PeripheralsSnapshot {
         devices,
         connected_count,
@@ -1981,7 +2143,7 @@ pub fn spawn_peripherals_worker(
         // Let shell windows finish creating before first hardware scan.
         std::thread::sleep(Duration::from_millis(900));
         let mut last_json = String::new();
-        let mut alerted_low: HashMap<String, u8> = HashMap::new(); // id -> tier (1=low<=20, 2=crit<=10)
+        let mut alert_eval = AlertEvaluationService::new();
 
         loop {
             let (en_24g, en_ble, low_alert, overrides) = cfg
@@ -2003,41 +2165,61 @@ pub fn spawn_peripherals_worker(
             }
 
             if low_alert {
-                for dev in &snap.devices {
-                    if !dev.connected || dev.charging_state == "charging" || dev.charging_state == "full" {
-                        continue;
-                    }
-                    let Some(pct) = dev.battery_pct else { continue };
-                    let tier = if pct <= 10 {
-                        2
-                    } else if pct <= 20 {
-                        1
-                    } else {
-                        alerted_low.remove(&dev.id);
-                        continue;
-                    };
-                    let prev_tier = alerted_low.get(&dev.id).copied().unwrap_or(0);
-                    if tier > prev_tier {
-                        alerted_low.insert(dev.id.clone(), tier);
-                        let alert = PillAlert {
-                            id: format!("lowbat_{}_{}", dev.id, tier),
-                            kind: "notification".to_string(),
-                            app_name: "Device Hub".to_string(),
-                            title: if tier == 2 {
-                                format!("Pin rất yếu: {} ({pct}%)", dev.name)
-                            } else {
-                                format!("Pin yếu: {} ({pct}%)", dev.name)
+                let customizations = history_repo().get_all_customizations().unwrap_or_default();
+                let alert_devs: Vec<AlertDeviceSnapshot> = snap
+                    .devices
+                    .iter()
+                    .map(|dev| {
+                        let cust = customizations.get(&dev.id);
+                        AlertDeviceSnapshot {
+                            id: dev.id.clone(),
+                            name: dev.name.clone(),
+                            transport: dev.transport.clone(),
+                            kind: match dev.kind.as_str() {
+                                "mouse" => DeviceKind::Mouse,
+                                "keyboard" => DeviceKind::Keyboard,
+                                "headset" => DeviceKind::Headset,
+                                "earbuds" => DeviceKind::Earbuds,
+                                "gamepad" => DeviceKind::Gamepad,
+                                "stylus" => DeviceKind::Stylus,
+                                "speaker" => DeviceKind::Speaker,
+                                "phone" => DeviceKind::Phone,
+                                _ => DeviceKind::Generic,
                             },
-                            body: format!("Kết nối {} · Hãy cắm sạc sớm", dev.transport.to_uppercase()),
-                            otp_code: None,
-                            thumb_data_uri: None,
-                            file_path: None,
-                            timestamp: Local::now().format("%H:%M").to_string(),
-                            ttl_secs: 10,
-                        };
-                        pill_alerts::record_alert(&alert);
-                        let _ = proxy.send_event(AppEvent::Backend(BackendEvent::PillAlert { alert }));
-                    }
+                            battery_percent: dev.battery_pct.map(|p| p as i32),
+                            charging_state: ChargingKind::parse_str(&dev.charging_state),
+                            connected: dev.connected,
+                            notifications_enabled: cust.map(|c| c.notifications_enabled).unwrap_or(true),
+                            is_hidden: cust.map(|c| c.is_hidden).unwrap_or(false),
+                            custom_low_threshold: cust.and_then(|c| c.custom_low_threshold),
+                            custom_critical_threshold: cust.and_then(|c| c.custom_critical_threshold),
+                            snooze_until_utc: cust.and_then(|c| c.snooze_until_utc),
+                        }
+                    })
+                    .collect();
+
+                let events = alert_eval.evaluate(&alert_devs, &AlertSettings::default(), None);
+                for ev in events {
+                    let is_crit = ev.severity == AlertSeverity::Critical;
+                    let tier = if is_crit { 2 } else { 1 };
+                    let alert = PillAlert {
+                        id: format!("lowbat_{}_{}", ev.device_id, tier),
+                        kind: "notification".to_string(),
+                        app_name: "Device Hub".to_string(),
+                        title: if is_crit {
+                            format!("Pin rất yếu: {} ({}%)", ev.device_name, ev.battery_percent)
+                        } else {
+                            format!("Pin yếu: {} ({}%)", ev.device_name, ev.battery_percent)
+                        },
+                        body: format!("Kết nối {} · Hãy cắm sạc sớm", ev.transport.to_uppercase()),
+                        otp_code: None,
+                        thumb_data_uri: None,
+                        file_path: None,
+                        timestamp: Local::now().format("%H:%M").to_string(),
+                        ttl_secs: 10,
+                    };
+                    pill_alerts::record_alert(&alert);
+                    let _ = proxy.send_event(AppEvent::Backend(BackendEvent::PillAlert { alert }));
                 }
             }
 

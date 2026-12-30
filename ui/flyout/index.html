@@ -22,11 +22,12 @@ html[data-glass="clear"] body {
 .panel {
   width: 100%;
   height: 100%;
-  background: var(--glass-bg);
+  background-color: var(--glass-bg);
+  background-image: var(--panel-scrim);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(var(--glass-blur, 28px)) saturate(1.45);
+  backdrop-filter: blur(var(--glass-blur, 28px)) saturate(1.06);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -446,8 +447,8 @@ select option { background: #1e1b2e; color: #fff; }
 .cal-cell:hover { background: var(--surface-hover); }
 .cal-cell.other { color: var(--text-dim); font-weight: 400; }
 .cal-cell.today {
-  background: #ffffff;
-  color: #09090b;
+  background: var(--surface-active);
+  color: var(--on-active);
   font-weight: 800;
 }
 .cal-cell.selected:not(.today) {
@@ -466,7 +467,7 @@ select option { background: #1e1b2e; color: #fff; }
   border-radius: 50%;
   background: var(--accent);
 }
-.cal-cell.today .cal-dot { background: #4f46e5; }
+.cal-cell.today .cal-dot { background: var(--on-active); }
 
 .quick-add-box {
   background: var(--surface);
@@ -583,7 +584,7 @@ select option { background: #1e1b2e; color: #fff; }
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #6366f1);
+  background: var(--accent);
   flex-shrink: 0;
 }
 .settings-nav-btn {
@@ -998,12 +999,12 @@ select option { background: #1e1b2e; color: #fff; }
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), #ec4899);
+  background: var(--surface-active);
   display: grid;
   place-items: center;
   font-size: 12px;
   font-weight: 800;
-  color: #fff;
+  color: var(--on-active);
 }
 .power-popover {
   position: absolute;

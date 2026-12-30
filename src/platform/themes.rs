@@ -321,10 +321,13 @@ pub fn sanitize_theme_pack(pack: &mut ThemePack) -> Result<(), String> {
     ) {
         pack.base_theme = "smooth-dark".to_string();
     }
-    if !matches!(pack.glass_style.as_str(), "clear" | "live" | "tinted" | "solid") {
+    if !matches!(
+        pack.glass_style.as_str(),
+        "clear" | "live" | "mica" | "tinted" | "solid"
+    ) {
         pack.glass_style = "live".to_string();
     }
-    pack.glass_tint = pack.glass_tint.clamp(0.30, 0.95);
+    pack.glass_tint = pack.glass_tint.clamp(0.30, 1.0);
     if !pack.accent_color.is_empty() && pack.accent_color != "windows" {
         let valid_hex = pack.accent_color.len() == 7
             && pack.accent_color.starts_with('#')

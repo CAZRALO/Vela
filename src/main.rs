@@ -2,6 +2,7 @@
 
 mod config;
 mod ipc;
+mod native_ui;
 mod platform;
 mod tray;
 mod windows_ui;
@@ -19,7 +20,7 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::time::{Duration, Instant};
-use tao::event::{Event, WindowEvent};
+use tao::event::Event;
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget};
 use tray_icon::TrayIcon;
 use windows::core::w;
@@ -76,14 +77,17 @@ fn run_diagnostics() {
             "net_up_bps": telemetry.net_up_bps,
             "cpu_pct": telemetry.cpu_pct,
             "cpu_temp_c": telemetry.cpu_temp_c,
+            "cpu_freq_mhz": telemetry.cpu_freq_mhz,
             "ram_used_gb": telemetry.ram_used_gb,
             "ram_total_gb": telemetry.ram_total_gb,
             "ram_pct": telemetry.ram_pct,
             "gpu_name": telemetry.gpu_name,
             "gpu_pct": telemetry.gpu_pct,
             "gpu_temp_c": telemetry.gpu_temp_c,
+            "gpu_freq_mhz": telemetry.gpu_freq_mhz,
             "gpu_vram_used_mb": telemetry.gpu_vram_used_mb,
             "gpu_vram_total_mb": telemetry.gpu_vram_total_mb,
+            "disk_pct": telemetry.disk_pct,
         },
         "audio": {
             "master_volume": audio_state.master_volume,
@@ -342,7 +346,7 @@ fn main() {
     let mut shell = ShellWindows::new(&event_loop, proxy.clone(), &cfg);
 
     if !cfg.notch_enabled {
-        shell.notch_window.set_visible(false);
+        shell.set_notch_visible(false);
     } else if !cfg.notch_auto_hide {
         shell.set_notch_state("peek");
     }
@@ -356,7 +360,7 @@ fn main() {
         proxy.clone(),
     );
     clipboard_history::spawn_clipboard_watcher(Arc::clone(&shared_cfg), proxy.clone());
-    shell.apply_flyout_backdrop(&cfg.glass_style);
+    shell.apply_flyout_backdrop(&cfg.glass_style, &cfg.theme);
     if !hide_taskbar_on_start && cfg.native_taskbar_style != "default" {
         taskbar_guard::apply_native_taskbar_style(&cfg.native_taskbar_style);
     }
@@ -537,25 +541,11 @@ fn main() {
 
     let mut taskbar_hidden_by_us = hide_taskbar_on_start;
     let _tb_guard = taskbar_guard::TaskbarRestoreGuard;
-    let flyout_id = shell.flyout_window.id();
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
         match event {
-            Event::WindowEvent {
-                window_id,
-                event: WindowEvent::Focused(false),
-                ..
-            } => {
-                if window_id == flyout_id
-                    && shell.flyout_visible
-                    && shell.active_flyout_panel != "settings"
-                    && shell.flyout_opened_at.elapsed() > Duration::from_millis(260)
-                {
-                    let _ = proxy.send_event(AppEvent::FlyoutFocusLost);
-                }
-            }
             Event::UserEvent(app_event) => match app_event {
                 AppEvent::FlyoutFocusLost => {
                     shell.close_flyout();
@@ -612,7 +602,11 @@ fn main() {
                     }
                 }
                 AppEvent::GlobalHotkey(panel) => {
-                    let anchor = if panel == "start" { Some("left") } else { Some("right") };
+                    let anchor = if matches!(panel, "start" | "clipboard") {
+                        Some("center")
+                    } else {
+                        Some("right")
+                    };
                     let d_idx = if shell.docks.len() > 1 {
                         shell.active_monitor_idx.min(shell.docks.len() - 1)
                     } else {
@@ -987,6 +981,13 @@ fn handle_ipc(
                     let _ = p.send_event(AppEvent::Backend(BackendEvent::Calendar {
                         data: calendar::build_snapshot(&gcfg),
                     }));
+                    let _ = p.send_event(AppEvent::Backend(BackendEvent::Media {
+                        data: media::get_media_snapshot(),
+                    }));
+                    let _ = p.send_event(AppEvent::Backend(BackendEvent::ClipboardHistory {
+                        items: clipboard_history::load_history(),
+                        enabled: rem_clip,
+                    }));
                 }
                 "clipboard" => {
                     let _ = p.send_event(AppEvent::Backend(BackendEvent::ClipboardHistory {
@@ -1027,7 +1028,7 @@ fn handle_ipc(
             });
         }
         FrontendCommand::DragFlyout => {
-            let _ = shell.flyout_window.drag_window();
+            shell.flyout.begin_drag();
         }
         FrontendCommand::CloseFlyout => shell.close_flyout(),
 
@@ -1080,7 +1081,7 @@ fn handle_ipc(
             });
         }
         FrontendCommand::OpenStartMenu => {
-            shell.open_flyout_on(dock_idx, "start", None, Some("left"));
+            shell.open_flyout_on(dock_idx, "start", None, Some("center"));
             let cached = start_cache.lock().map(|g| g.clone()).unwrap_or_default();
             let username = std::env::var("USERNAME").unwrap_or_else(|_| "User".to_string());
             if !cached.is_empty() {
@@ -2081,7 +2082,7 @@ fn handle_ipc(
                 c.accent_color = pack.accent_color.clone();
                 c.sanitize();
                 let _ = c.save();
-                shell.apply_flyout_backdrop(&c.glass_style);
+                shell.apply_flyout_backdrop(&c.glass_style, &c.theme);
                 let cfg_ev = BackendEvent::ConfigUpdated { config: c.clone() };
                 drop(c);
                 shell.broadcast(&BackendEvent::ActiveTheme { pack: Some(pack.clone()) });
@@ -2147,7 +2148,7 @@ fn handle_ipc(
                     c.accent_color = saved.accent_color.clone();
                     c.sanitize();
                     let _ = c.save();
-                    shell.apply_flyout_backdrop(&c.glass_style);
+                    shell.apply_flyout_backdrop(&c.glass_style, &c.theme);
                     let cfg_ev = BackendEvent::ConfigUpdated { config: c.clone() };
                     drop(c);
                     shell.broadcast(&BackendEvent::ActiveTheme { pack: Some(saved.clone()) });
@@ -2500,7 +2501,7 @@ fn handle_ipc(
             shell.apply_dock_layout_config(&config);
             system_actions::sync_win_key_hook(config.intercept_win_key, config.intercept_win_v);
             shell.sync_multi_monitor(target, proxy, &config);
-            shell.apply_flyout_backdrop(&config.glass_style);
+            shell.apply_flyout_backdrop(&config.glass_style, &config.theme);
             if !config.hide_native_taskbar {
                 taskbar_guard::apply_native_taskbar_style(&config.native_taskbar_style);
             }

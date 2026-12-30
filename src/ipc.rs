@@ -11,14 +11,20 @@ pub struct TelemetrySnapshot {
     pub net_adapter: String,
     pub cpu_pct: f32,
     pub cpu_temp_c: Option<f32>,
+    #[serde(default)]
+    pub cpu_freq_mhz: Option<u32>,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
     pub ram_pct: f32,
     pub gpu_name: String,
     pub gpu_pct: Option<f32>,
     pub gpu_temp_c: Option<f32>,
+    #[serde(default)]
+    pub gpu_freq_mhz: Option<u32>,
     pub gpu_vram_used_mb: Option<u64>,
     pub gpu_vram_total_mb: Option<u64>,
+    #[serde(default)]
+    pub disk_pct: f32,
     pub disk_read_bps: u64,
     pub disk_write_bps: u64,
     pub net_down_hist: Vec<u64>,
@@ -259,7 +265,7 @@ pub struct BluetoothDevice {
     pub is_audio: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PeripheralDeviceInfo {
     pub id: String,
     pub name: String,
@@ -276,6 +282,30 @@ pub struct PeripheralDeviceInfo {
     pub is_audio: bool,
     pub bt_address: Option<String>, // "AA:BB:CC:DD:EE:FF"
     pub provider: String,
+    #[serde(default)]
+    pub vendor_id: Option<u16>,
+    #[serde(default)]
+    pub product_id: Option<u16>,
+    #[serde(default)]
+    pub serial_number: Option<String>,
+    #[serde(default)]
+    pub container_id: Option<String>,
+    #[serde(default)]
+    pub estimated_remaining_secs: Option<i64>,
+    #[serde(default)]
+    pub estimate_confidence: String, // "none" | "low" | "medium" | "high"
+    #[serde(default)]
+    pub drain_rate_per_hour: Option<f64>,
+    #[serde(default)]
+    pub recharge_insight: Option<String>,
+    #[serde(default)]
+    pub last_charged_utc: Option<String>,
+    #[serde(default)]
+    pub last_known_battery_pct: Option<u8>,
+    #[serde(default)]
+    pub last_known_reading_utc: Option<String>,
+    #[serde(default)]
+    pub is_battery_cached: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -794,6 +824,7 @@ pub enum BackendEvent {
 }
 
 /// Safely serializes a BackendEvent into a JS call invoking `window.__velaReceive(...)`.
+#[allow(dead_code)]
 pub fn serialize_js_dispatch(event: &BackendEvent) -> String {
     let json = serde_json::to_string(event).unwrap_or_else(|_| "{}".to_string());
     // Escape JS line separators U+2028 and U+2029 inside JSON payloads.

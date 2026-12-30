@@ -11,21 +11,22 @@
 
   --glass-bg: rgba(var(--tint-r), var(--tint-g), var(--tint-b), var(--glass-alpha));
   --glass-bg-strong: rgba(var(--tint-r), var(--tint-g), var(--tint-b), 0.94);
-  --surface: rgba(255, 255, 255, 0.08);
-  --surface-hover: rgba(255, 255, 255, 0.14);
+  --panel-scrim: linear-gradient(180deg, rgba(var(--tint-r), var(--tint-g), var(--tint-b), 0.12) 0%, rgba(10, 10, 14, 0.42) 48%, rgba(8, 8, 12, 0.62) 100%);
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-hover: rgba(255, 255, 255, 0.11);
   --surface-active: rgb(var(--accent-r), var(--accent-g), var(--accent-b));
   --on-active: #0f1020;
   --text: #f8fafc;
   --text-muted: rgba(248, 250, 252, 0.72);
   --text-dim: rgba(248, 250, 252, 0.50);
-  --border: rgba(255, 255, 255, 0.14);
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-subtle: rgba(255, 255, 255, 0.06);
   --accent: rgb(var(--accent-r), var(--accent-g), var(--accent-b));
-  --accent-soft: rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.22);
+  --accent-soft: rgba(var(--accent-r), var(--accent-g), var(--accent-b), 0.20);
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
-  --shadow: 0 18px 46px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --radius-panel: 24px;
   --radius-tile: 16px;
   --radius-pill: 999px;
@@ -40,11 +41,11 @@
   --accent-r: 167;
   --accent-g: 139;
   --accent-b: 250;
-  --surface: rgba(139, 130, 246, 0.13);
-  --surface-hover: rgba(139, 130, 246, 0.22);
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-hover: rgba(255, 255, 255, 0.11);
   --surface-active: rgb(var(--accent-r), var(--accent-g), var(--accent-b));
   --on-active: #09090b;
-  --border: rgba(196, 181, 253, 0.20);
+  --border: rgba(196, 181, 253, 0.12);
 }
 
 [data-theme="intip-black"] {
@@ -70,6 +71,7 @@
   --accent-b: 229;
   --surface: rgba(15, 23, 42, 0.07);
   --surface-hover: rgba(15, 23, 42, 0.13);
+  --panel-scrim: none;
   --surface-active: rgb(var(--accent-r), var(--accent-g), var(--accent-b));
   --on-active: #ffffff;
   --text: #0f172a;
@@ -161,6 +163,7 @@ svg.ic {
 }
 [data-glass="solid"] {
   --glass-blur: 0px;
+  --panel-scrim: none;
   --glass-bg: rgb(var(--tint-r), var(--tint-g), var(--tint-b));
   --glass-bg-strong: rgb(var(--tint-r), var(--tint-g), var(--tint-b));
 }

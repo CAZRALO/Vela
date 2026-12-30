@@ -57,7 +57,7 @@ window.applyTheme = function (theme, accent, cfg, activePack) {
     let effAlpha = tint;
     if (gStyle === 'solid') effAlpha = 1;
     else if (gStyle === 'clear') effAlpha = 0.42;
-    else if (gStyle === 'live') effAlpha = Math.min(0.60, tint * 0.65);
+    else if (gStyle === 'live') effAlpha = Math.max(0.62, Math.min(0.88, tint * 0.92));
     root.style.setProperty('--glass-alpha', String(effAlpha));
   }
   if (accent && t === 'adaptive') {

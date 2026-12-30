@@ -2,7 +2,6 @@ use crate::ipc::{BatteryState, SystemState, UsbDrive, WallpaperAccent};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -703,13 +702,104 @@ fn wallpaper_cache() -> &'static Mutex<(String, Option<SystemTime>, WallpaperAcc
     })
 }
 
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let rf = r / 255.0;
+    let gf = g / 255.0;
+    let bf = b / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let s = if max > 0.0 { d / max } else { 0.0 };
+    let h = if d == 0.0 {
+        0.0
+    } else if max == rf {
+        60.0 * (((gf - bf) / d).rem_euclid(6.0))
+    } else if max == gf {
+        60.0 * (((bf - rf) / d) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / d) + 4.0)
+    };
+    (h, s, max)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match h.rem_euclid(360.0) as u32 {
+        0..=59 => (c, x, 0.0),
+        60..=119 => (x, c, 0.0),
+        120..=179 => (0.0, c, x),
+        180..=239 => (0.0, x, c),
+        240..=299 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (
+        ((r + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((g + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((b + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+/// Computes a calm, hue-faithful dark glass tint and balanced accent from sampled wallpaper RGB pixels.
+pub fn compute_wallpaper_colors(pixels: &[(u8, u8, u8)]) -> Option<WallpaperAccent> {
+    use crate::native_ui::theme::RgbColor;
+
+    if pixels.is_empty() {
+        return None;
+    }
+
+    // Ported from Smooth `crates/shapes/src/color.rs`: 36-bin hue histogram
+    // weighted by saturation and mid-lightness, smoothed across neighbor bins.
+    let mut w = [0f32; 36];
+    let mut sum = [(0f32, 0f32, 0f32); 36];
+    let n = pixels.len() as f32;
+    for &(r, g, b) in pixels {
+        let c = RgbColor::rgba(r, g, b, 255);
+        let (h, s, l) = c.hsl();
+        let k = s * (1.0 - (2.0 * l - 1.0).abs()).powf(0.7);
+        if k < 0.06 {
+            continue;
+        }
+        let i = (h / 10.0) as usize % 36;
+        w[i] += k;
+        sum[i].0 += c.r * k;
+        sum[i].1 += c.g * k;
+        sum[i].2 += c.b * k;
+    }
+    let smooth_w = |i: usize| w[i] + 0.6 * (w[(i + 1) % 36] + w[(i + 35) % 36]);
+    let best = (0..36).max_by(|&a, &b| smooth_w(a).total_cmp(&smooth_w(b)));
+
+    let accent = if let Some(i) = best.filter(|&i| w[i] >= n * 0.004 && w[i] > 0.0) {
+        let avg = RgbColor {
+            r: sum[i].0 / w[i],
+            g: sum[i].1 / w[i],
+            b: sum[i].2 / w[i],
+            a: 1.0,
+        };
+        let (h, s, l) = avg.hsl();
+        RgbColor::from_hsl(h, s.clamp(0.55, 0.85), l.clamp(0.58, 0.68)).readable_on_dark()
+    } else {
+        // Monochrome dark/grey fallback matches Smooth soft violet
+        RgbColor::rgba(167, 139, 250, 255)
+    };
+
+    // Derive calm dark glass tint directly from the winning hue (Smooth Palette::new).
+    let (h, _, _) = accent.hsl();
+    let tint = RgbColor::from_hsl(h, 0.16, 0.075);
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(WallpaperAccent {
+        tint_r: q(tint.r),
+        tint_g: q(tint.g),
+        tint_b: q(tint.b),
+        accent_r: q(accent.r),
+        accent_g: q(accent.g),
+        accent_b: q(accent.b),
+    })
+}
+
 pub fn extract_wallpaper_accent() -> WallpaperAccent {
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let wp_path = hkcu
-        .open_subkey(r"Control Panel\Desktop")
-        .ok()
-        .and_then(|k| k.get_value::<String, _>("WallPaper").ok())
-        .unwrap_or_default();
+    let wp_path = crate::platform::wallpaper::current_wallpaper_path();
     let wp_mtime = std::fs::metadata(&wp_path).ok().and_then(|m| m.modified().ok());
 
     if let Ok(g) = wallpaper_cache().lock() {
@@ -718,72 +808,33 @@ pub fn extract_wallpaper_accent() -> WallpaperAccent {
         }
     }
 
-    // 1. Try sampling Windows DWM accent color as a crisp fallback.
-    let (mut ar, mut ag, mut ab) = (167u8, 139u8, 250u8); // Smooth violet default
-    unsafe {
-        let mut color = 0u32;
-        let mut opaque = windows::core::BOOL(0);
-        if DwmGetColorizationColor(&mut color, &mut opaque).is_ok() {
-            ar = ((color >> 16) & 0xFF) as u8;
-            ag = ((color >> 8) & 0xFF) as u8;
-            ab = (color & 0xFF) as u8;
-        }
-    }
-
-    let (mut tr, mut tg, mut tb) = (
-        ((ar as f32 * 0.22) + 14.0).min(52.0) as u8,
-        ((ag as f32 * 0.20) + 14.0).min(48.0) as u8,
-        ((ab as f32 * 0.26) + 22.0).min(64.0) as u8,
-    );
-
-    if wp_path.to_lowercase().ends_with(".png") && Path::new(&wp_path).exists() {
-        if let Ok(file) = std::fs::File::open(&wp_path) {
-            let decoder = png::Decoder::new(std::io::BufReader::new(file));
-            if let Ok(mut reader) = decoder.read_info() {
-                if let Some(size) = reader.output_buffer_size() {
-                    if size <= 48 * 1024 * 1024 {
-                        let mut buf = vec![0u8; size];
-                        if let Ok(info) = reader.next_frame(&mut buf) {
-                            let stride = info.color_type.samples();
-                            if stride >= 3 {
-                                let step = (info.buffer_size() / stride / 256).max(1) * stride;
-                                let (mut sr, mut sg, mut sb, mut n) = (0u64, 0u64, 0u64, 0u64);
-                                let mut i = 0usize;
-                                while i + 2 < info.buffer_size() {
-                                    sr += buf[i] as u64;
-                                    sg += buf[i + 1] as u64;
-                                    sb += buf[i + 2] as u64;
-                                    n += 1;
-                                    i += step;
-                                }
-                                if n > 0 {
-                                    let mr = (sr / n) as f32;
-                                    let mg = (sg / n) as f32;
-                                    let mb = (sb / n) as f32;
-                                    tr = (mr * 0.26 + 12.0).clamp(12.0, 56.0) as u8;
-                                    tg = (mg * 0.26 + 12.0).clamp(12.0, 52.0) as u8;
-                                    tb = (mb * 0.30 + 18.0).clamp(18.0, 68.0) as u8;
-                                    // Lift average color into vibrant readable accent.
-                                    ar = (mr * 0.55 + 110.0).clamp(90.0, 235.0) as u8;
-                                    ag = (mg * 0.55 + 95.0).clamp(80.0, 230.0) as u8;
-                                    ab = (mb * 0.55 + 125.0).clamp(120.0, 250.0) as u8;
-                                }
-                            }
-                        }
-                    }
+    let result = crate::platform::wallpaper::sample_rgb_pixels(&wp_path, 64, 36)
+        .and_then(|px| compute_wallpaper_colors(&px))
+        .unwrap_or_else(|| {
+            // Fallback: sample Windows DWM accent color with balanced dark tint (no blue bias).
+            let (mut ar, mut ag, mut ab) = (167u8, 139u8, 250u8);
+            unsafe {
+                let mut color = 0u32;
+                let mut opaque = windows::core::BOOL(0);
+                if DwmGetColorizationColor(&mut color, &mut opaque).is_ok() {
+                    let (h, s, v) = rgb_to_hsv(
+                        ((color >> 16) & 0xFF) as f32,
+                        ((color >> 8) & 0xFF) as f32,
+                        (color & 0xFF) as f32,
+                    );
+                    (ar, ag, ab) = hsv_to_rgb(h, s.clamp(0.45, 0.78), v.clamp(0.72, 0.88));
                 }
             }
-        }
-    }
+            WallpaperAccent {
+                tint_r: ((ar as f32 * 0.18) + 10.0).clamp(10.0, 44.0) as u8,
+                tint_g: ((ag as f32 * 0.18) + 10.0).clamp(10.0, 44.0) as u8,
+                tint_b: ((ab as f32 * 0.18) + 10.0).clamp(10.0, 44.0) as u8,
+                accent_r: ar,
+                accent_g: ag,
+                accent_b: ab,
+            }
+        });
 
-    let result = WallpaperAccent {
-        tint_r: tr,
-        tint_g: tg,
-        tint_b: tb,
-        accent_r: ar,
-        accent_g: ag,
-        accent_b: ab,
-    };
     if let Ok(mut g) = wallpaper_cache().lock() {
         *g = (wp_path, wp_mtime, result.clone());
     }

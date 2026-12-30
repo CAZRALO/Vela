@@ -106,11 +106,19 @@ fn test_flyout_position_clamping_dpi() {
     assert!(r_small.x >= 12.0);
     assert!(r_small.y >= 12.0);
 
-    // Left-anchored Start Menu
-    let r_start = compute_flyout_rect(0.0, 0.0, 1707.0, 1067.0, 900.0, "start", Some("left"));
-    assert_eq!(r_start.w, 620.0);
+    // Centered Start Menu (explicit "center" and default None)
+    let r_start = compute_flyout_rect(0.0, 0.0, 1707.0, 1067.0, 900.0, "start", Some("center"));
+    assert_eq!(r_start.w, 640.0);
     assert_eq!(r_start.h, 620.0);
+    assert!((r_start.x - (1707.0 - 640.0) / 2.0).abs() < 1e-3);
     assert!(r_start.x >= 12.0 && r_start.x + r_start.w <= 1707.0 - 12.0);
+
+    let r_start_default = compute_flyout_rect(0.0, 0.0, 1707.0, 1067.0, 900.0, "start", None);
+    assert!((r_start_default.x - (1707.0 - 640.0) / 2.0).abs() < 1e-3);
+
+    // Secondary monitor with negative X offset centers inside that monitor
+    let r_sec = compute_flyout_rect(-1920.0, 0.0, 1920.0, 1080.0, 900.0, "start", Some("center"));
+    assert!((r_sec.x - (-1920.0 + (1920.0 - 640.0) / 2.0)).abs() < 1e-3);
 }
 
 #[test]
@@ -253,7 +261,13 @@ fn test_new_smooth_config_defaults_and_sanitize() {
     cfg.focus_minutes = 99;
     cfg.sanitize();
     assert_eq!(cfg.glass_style, "live");
-    assert!((cfg.glass_tint - 0.95).abs() < f64::EPSILON);
+    assert!((cfg.glass_tint - 1.0).abs() < f64::EPSILON);
+
+    cfg.glass_style = "mica".to_string();
+    cfg.glass_tint = 1.0;
+    cfg.sanitize();
+    assert_eq!(cfg.glass_style, "mica");
+    assert!((cfg.glass_tint - 1.0).abs() < f64::EPSILON);
     assert_eq!(cfg.accent_color, "");
     assert_eq!(cfg.motion_style, "springy");
     assert_eq!(cfg.motion_speed, "normal");
@@ -451,7 +465,7 @@ fn test_theme_pack_catalog_and_sanitize() {
     assert_eq!(bad.category, "custom");
     assert_eq!(bad.base_theme, "smooth-dark");
     assert_eq!(bad.glass_style, "live");
-    assert!((bad.glass_tint - 0.95).abs() < f64::EPSILON);
+    assert!((bad.glass_tint - 1.0).abs() < f64::EPSILON);
     assert_eq!(bad.accent_color, "");
     assert!(bad.vars.contains_key("--valid-var"));
     assert!(!bad.vars.contains_key("not-a-var"));
@@ -935,6 +949,7 @@ fn test_peripheral_overrides_tray_pins_and_updater_semver() {
         is_audio: true,
         bt_address: Some("AA:BB:CC:DD:EE:FF".to_string()),
         provider: "Bluetooth PnP".to_string(),
+        ..Default::default()
     }];
     let mut ov = HashMap::new();
     ov.insert(
@@ -981,4 +996,383 @@ fn test_updater_package_validation() {
 
     assert!(validate_package_bytes("vela.exe", b"<html>404</html>").is_err());
     assert!(validate_package_bytes("vela.zip", &exe).is_err());
+}
+
+#[test]
+fn test_peripheral_estimator_ported_from_hub() {
+    use crate::platform::peripheral_estimator::{BatteryEstimatorService, EstimateConfidence};
+    use crate::platform::peripheral_history::BatteryLogEntry;
+    use crate::platform::peripheral_protocols::ChargingKind;
+    use chrono::{Duration, TimeZone, Utc};
+
+    let br = |id: &str, ts, pct: i32| BatteryLogEntry {
+        device_id: id.into(),
+        timestamp_utc: ts,
+        battery_percent: pct,
+        charging_state: ChargingKind::Discharging,
+        voltage_millivolts: None,
+    };
+
+    let est = BatteryEstimatorService;
+    let t0 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+    let logs = vec![
+        br("m1", t0, 80),
+        br("m1", t0 + Duration::hours(1), 75),
+        br("m1", t0 + Duration::hours(2), 70),
+        br("m1", t0 + Duration::hours(3), 65),
+    ];
+
+    let res = est.estimate(
+        &logs,
+        Some(65),
+        ChargingKind::Discharging,
+        None,
+        Some(t0 + Duration::hours(3)),
+    );
+    let rate = res.drain_rate_per_hour.unwrap();
+    assert!((4.9..=5.1).contains(&rate), "rate={rate}");
+    let rem_h = res.estimated_remaining_secs.unwrap() as f64 / 3600.0;
+    assert!((12.5..=13.5).contains(&rem_h), "rem_h={rem_h}");
+    assert_eq!(res.confidence, EstimateConfidence::Medium);
+
+    let chg = est.estimate(&logs, Some(45), ChargingKind::Charging, None, Some(t0));
+    assert!(chg.estimated_remaining_secs.is_none());
+    assert_eq!(chg.confidence, EstimateConfidence::None);
+}
+
+#[test]
+fn test_peripheral_alert_eval_hysteresis_and_snooze() {
+    use crate::platform::peripheral_alert_eval::{
+        AlertDeviceSnapshot, AlertEvaluationService, AlertSettings, AlertSeverity,
+    };
+    use crate::platform::peripheral_protocols::{ChargingKind, DeviceKind};
+    use chrono::{Duration, Utc};
+
+    let make = |id: &str, pct: i32, state: ChargingKind| AlertDeviceSnapshot {
+        id: id.into(),
+        name: "Test Mouse".into(),
+        transport: "2.4ghz".into(),
+        kind: DeviceKind::Mouse,
+        battery_percent: Some(pct),
+        charging_state: state,
+        connected: true,
+        notifications_enabled: true,
+        is_hidden: false,
+        custom_low_threshold: None,
+        custom_critical_threshold: None,
+        snooze_until_utc: None,
+    };
+
+    let mut svc = AlertEvaluationService::new();
+    let settings = AlertSettings::default();
+
+    let a1 = svc.evaluate(&[make("m1", 20, ChargingKind::Discharging)], &settings, None);
+    assert_eq!(a1.len(), 1);
+    assert_eq!(a1[0].severity, AlertSeverity::Low);
+    assert!(svc.evaluate(&[make("m1", 19, ChargingKind::Discharging)], &settings, None).is_empty());
+
+    let a2 = svc.evaluate(&[make("m1", 10, ChargingKind::Discharging)], &settings, None);
+    assert_eq!(a2.len(), 1);
+    assert_eq!(a2[0].severity, AlertSeverity::Critical);
+    assert!(svc.evaluate(&[make("m1", 22, ChargingKind::Discharging)], &settings, None).is_empty());
+    assert!(svc.evaluate(&[make("m1", 30, ChargingKind::Discharging)], &settings, None).is_empty());
+    assert_eq!(svc.evaluate(&[make("m1", 20, ChargingKind::Discharging)], &settings, None).len(), 1);
+
+    let now = Utc::now();
+    let mut snoozed = make("m2", 15, ChargingKind::Discharging);
+    snoozed.snooze_until_utc = Some(now + Duration::minutes(30));
+    assert!(svc.evaluate(&[snoozed.clone()], &settings, Some(now)).is_empty());
+    assert_eq!(svc.evaluate(&[snoozed], &settings, Some(now + Duration::minutes(31))).len(), 1);
+}
+
+#[test]
+fn test_peripheral_history_sqlite_and_diagnostics() {
+    use crate::platform::peripheral_diagnostics::HardwareDiagnosticsService;
+    use crate::platform::peripheral_history::{DeviceCustomization, SqliteBatteryHistoryRepository};
+    use crate::platform::peripheral_protocols::{ChargingKind, DeviceKind};
+    use chrono::{Duration, Utc};
+    use std::fs;
+
+    let diag = HardwareDiagnosticsService::new();
+    diag.log("Test", "probe ok");
+    assert!(diag.export_text().contains("probe ok"));
+
+    let dir = std::env::temp_dir().join(format!(
+        "vela_phub_test_{}",
+        Utc::now().timestamp_nanos_opt().unwrap_or(1)
+    ));
+    let _ = fs::create_dir_all(&dir);
+    let repo = SqliteBatteryHistoryRepository::new(Some(dir.join("test_history.db")));
+    repo.initialize().unwrap();
+
+    let t0 = Utc::now() - Duration::hours(2);
+    repo.record_reading("hid:046D:C547:1", 50, ChargingKind::Discharging, None, t0).unwrap();
+    repo.record_reading("hid:046D:C547:1", 50, ChargingKind::Discharging, None, t0 + Duration::minutes(5)).unwrap();
+    repo.record_reading("hid:046D:C547:1", 55, ChargingKind::Charging, None, t0 + Duration::minutes(20)).unwrap();
+    repo.record_reading("hid:046D:C547:1", 95, ChargingKind::Discharging, None, t0 + Duration::minutes(60)).unwrap();
+
+    assert_eq!(repo.get_history("hid:046D:C547:1", Duration::days(1)).unwrap().len(), 3);
+    let sessions = repo.get_charge_sessions("hid:046D:C547:1", 10).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].start_percent, 55);
+    assert_eq!(sessions[0].end_percent, Some(95));
+
+    repo.save_customization(&DeviceCustomization {
+        device_id: "hid:046D:C547:1".into(),
+        custom_name: Some("My Superlight".into()),
+        custom_kind: Some(DeviceKind::Mouse),
+        is_pinned: true,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(
+        repo.get_all_customizations().unwrap()["hid:046D:C547:1"]
+            .custom_name
+            .as_deref(),
+        Some("My Superlight")
+    );
+
+    let csv_path = dir.join("export.csv");
+    repo.export_history_csv("hid:046D:C547:1", &csv_path).unwrap();
+    let csv = fs::read_to_string(&csv_path).unwrap();
+    assert!(csv.contains("BatteryPercent"));
+    assert!(csv.contains("95"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_native_ui_theme_image_and_formatters() {
+    use crate::config::AppConfig;
+    use crate::native_ui::d2d::DecodedImage;
+    use crate::native_ui::theme::ThemePalette;
+    use crate::native_ui::ui_kit::{fmt_remaining, fmt_speed, fmt_time};
+    use base64::Engine;
+
+    let mut cfg = AppConfig::default();
+    cfg.theme = "frosted-light".into();
+    let light = ThemePalette::from_vela_config(&cfg, None, None);
+    assert!(!light.is_dark);
+
+    cfg.theme = "intip-black".into();
+    cfg.accent_color = "#112233".into();
+    cfg.glass_tint = 1.0;
+    let dark = ThemePalette::from_vela_config(&cfg, None, None);
+    assert!(dark.is_dark);
+    assert!((dark.accent.r - 17.0 / 255.0).abs() < 0.01);
+    assert_eq!(dark.card_border.a, 0.0);
+    assert!((dark.glass_top.a - 1.0).abs() < 0.001);
+    assert!((dark.glass_bottom.a - 1.0).abs() < 0.001);
+
+    // Encode a 2x2 semi-transparent RGBA PNG and verify premultiplied BGRA decoding
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, 2, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        let rgba = [
+            255, 0, 0, 128, // red @ 50%
+            0, 255, 0, 255, // green @ 100%
+            0, 0, 255, 255, // blue @ 100%
+            255, 255, 255, 0, // transparent
+        ];
+        w.write_image_data(&rgba).unwrap();
+    }
+    let uri = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png_bytes)
+    );
+    let img = DecodedImage::from_png_data_uri(&uri).unwrap();
+    assert_eq!((img.width, img.height), (2, 2));
+    // Pixel 0: red 255 @ alpha 128 -> B=0, G=0, R=128, A=128
+    assert_eq!(img.bgra_premul[0], 0);
+    assert_eq!(img.bgra_premul[1], 0);
+    assert_eq!(img.bgra_premul[2], 128);
+    assert_eq!(img.bgra_premul[3], 128);
+
+    assert_eq!(fmt_speed(512), "512B");
+    assert_eq!(fmt_speed(2048), "2K");
+    assert_eq!(fmt_speed(2 * 1024 * 1024), "2.0M");
+    assert_eq!(fmt_time(125.0), "02:05");
+    assert_eq!(fmt_remaining(9000), "2h 30m");
+    assert_eq!(fmt_remaining(90000), "1d 1h");
+}
+
+#[test]
+fn test_compute_wallpaper_colors_preserves_warm_hue_and_dark_tint() {
+    use crate::platform::system_actions::compute_wallpaper_colors;
+
+    // Sunset orange-red highlights over dark warm shadows (similar to Smooth screenshot)
+    let mut px = vec![(22u8, 10u8, 14u8); 60];
+    px.extend(vec![(115u8, 42u8, 28u8); 25]);
+    px.extend(vec![(240u8, 92u8, 52u8); 15]);
+    let warm = compute_wallpaper_colors(&px).expect("non-empty pixels");
+    assert!(warm.tint_r >= warm.tint_b, "warm wallpaper tint must not shift blue: {:?}", warm);
+    assert!(warm.tint_r <= 50 && warm.tint_g <= 50 && warm.tint_b <= 50);
+    assert!(warm.accent_r > warm.accent_g && warm.accent_g > warm.accent_b, "warm accent hue preserved: {:?}", warm);
+
+    // Monochrome dark wallpaper falls back to soft violet accent
+    let mono = compute_wallpaper_colors(&[(20, 20, 20); 10]).expect("mono pixels");
+    assert_eq!((mono.accent_r, mono.accent_g, mono.accent_b), (167, 139, 250));
+}
+
+#[test]
+fn test_cpu_freq_calculation_format_and_snapshot_serde() {
+    use crate::ipc::TelemetrySnapshot;
+    use crate::native_ui::ui_kit::fmt_cpu_freq;
+    use crate::platform::telemetry::compute_effective_freq_mhz;
+
+    // Prefer ActualFrequency when valid
+    assert_eq!(compute_effective_freq_mhz(Some(3840), Some(2501), Some(150)), Some(3840));
+    // Boost scaling when ActualFrequency is absent and pct_perf > 100
+    assert_eq!(compute_effective_freq_mhz(None, Some(2500), Some(160)), Some(4000));
+    // Do NOT double-multiply when pct_perf <= 100
+    assert_eq!(compute_effective_freq_mhz(None, Some(2007), Some(80)), Some(2007));
+    // Ignore out-of-range noise
+    assert_eq!(compute_effective_freq_mhz(Some(0), Some(3200), None), Some(3200));
+    assert_eq!(compute_effective_freq_mhz(Some(99999), None, None), None);
+
+    assert_eq!(fmt_cpu_freq(2007, false), "2.01 GHz");
+    assert_eq!(fmt_cpu_freq(3840, true), "3.8G");
+    assert_eq!(fmt_cpu_freq(645, true), "645M");
+
+    // Old TelemetrySnapshot JSON without cpu_freq_mhz deserializes cleanly
+    let old_json = r#"{
+        "net_down_bps": 0, "net_up_bps": 0, "net_total_down": 0, "net_total_up": 0,
+        "net_adapter": "Wi-Fi", "cpu_pct": 12.5, "cpu_temp_c": 61.0,
+        "ram_used_gb": 8.0, "ram_total_gb": 16.0, "ram_pct": 50.0,
+        "gpu_name": "GPU", "gpu_pct": null, "gpu_temp_c": null,
+        "gpu_vram_used_mb": null, "gpu_vram_total_mb": null,
+        "disk_read_bps": 0, "disk_write_bps": 0,
+        "net_down_hist": [], "net_up_hist": [], "cpu_hist": [], "gpu_hist": []
+    }"#;
+    let snap: TelemetrySnapshot = serde_json::from_str(old_json).unwrap();
+    assert_eq!(snap.cpu_freq_mhz, None);
+    assert_eq!(snap.cpu_temp_c, Some(61.0));
+}
+
+#[test]
+fn test_smooth_motion_springs_and_interruption() {
+    use crate::native_ui::motion::{tokens, Animated};
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut a = Animated::new(0.0);
+    assert!(a.settled(t0));
+    assert!(a.go(t0, 100.0, tokens::PANEL));
+    assert!(!a.settled(t0));
+
+    // Retarget mid-flight: position and velocity must be continuous (no jump).
+    let mid = t0 + Duration::from_millis(90);
+    let (x1, v1) = a.at(mid);
+    assert!(a.go(mid, 20.0, tokens::RETREAT));
+    let (x2, v2) = a.at(mid);
+    assert!((x1 - x2).abs() < 1e-3);
+    assert!((v1 - v2).abs() < 1e-2);
+    assert!(v1 > 0.0, "still moving upward before retreat pulls back");
+
+    // Critically damped retreat settles cleanly at target.
+    let end = mid + Duration::from_secs(2);
+    assert!(a.settled(end));
+    assert!((a.value(end) - 20.0).abs() < 1e-3);
+}
+
+#[test]
+fn test_traffic_monitor_pdh_math_and_hwinfo_sm2_parser() {
+    use crate::platform::telemetry::{
+        calc_cpu_freq_from_perf, calc_disk_util_from_idle, calc_gpu_util_by_engine,
+        parse_hwinfo_sm2,
+    };
+
+    // NVMe multi-queue idle > 100% clamps to 0% utilization
+    assert!((calc_disk_util_from_idle(400.0) - 0.0).abs() < 0.01);
+    assert!((calc_disk_util_from_idle(72.5) - 27.5).abs() < 0.01);
+    assert!((calc_disk_util_from_idle(-5.0) - 100.0).abs() < 0.01);
+
+    // TrafficMonitor CPU frequency formula (handles turbo boost >100%)
+    assert_eq!(calc_cpu_freq_from_perf(80.0, 2501), Some(2001));
+    assert_eq!(calc_cpu_freq_from_perf(160.0, 2500), Some(4000));
+    assert_eq!(calc_cpu_freq_from_perf(0.0, 2500), None);
+
+    // Task Manager / TrafficMonitor GPU engine grouping (sum by engtype, take max)
+    let samples = [
+        ("pid_1_luid_0_eng_0_engtype_3D", 12.0),
+        ("pid_2_luid_0_eng_0_engtype_3D", 23.0),
+        ("pid_3_luid_0_eng_3_engtype_Copy", 18.0),
+    ];
+    assert_eq!(calc_gpu_util_by_engine(&samples), Some(35.0));
+
+    // Synthetic HWiNFO64 Shared Memory v2 buffer with 4 readings
+    let mut buf = vec![0u8; 44 + 4 * 316];
+    buf[0..4].copy_from_slice(&0x5369_5748u32.to_le_bytes()); // "HWiS"
+    buf[32..36].copy_from_slice(&44u32.to_le_bytes()); // reading offset
+    buf[36..40].copy_from_slice(&316u32.to_le_bytes()); // reading size
+    buf[40..44].copy_from_slice(&4u32.to_le_bytes()); // reading count
+    let put_rec = |b: &mut [u8], idx: usize, rtype: u32, label: &str, val: f64| {
+        let base = 44 + idx * 316;
+        b[base..base + 4].copy_from_slice(&rtype.to_le_bytes());
+        let lb = label.as_bytes();
+        b[base + 12..base + 12 + lb.len()].copy_from_slice(lb);
+        b[base + 284..base + 292].copy_from_slice(&val.to_le_bytes());
+    };
+    put_rec(&mut buf, 0, 1, "CPU (Tctl/Tdie)", 68.4);
+    put_rec(&mut buf, 1, 6, "Average Effective Clock", 3842.0);
+    put_rec(&mut buf, 2, 1, "GPU Temperature", 59.0);
+    put_rec(&mut buf, 3, 6, "GPU Clock", 1710.0);
+
+    let r = parse_hwinfo_sm2(&buf).expect("valid HWiNFO SM2");
+    assert_eq!(r.cpu_temp_c, Some(68.4));
+    assert_eq!(r.cpu_freq_mhz, Some(3842));
+    assert_eq!(r.gpu_temp_c, Some(59.0));
+    assert_eq!(r.gpu_freq_mhz, Some(1710));
+}
+
+#[test]
+fn test_blur_bgra_premul_smooths_edge_and_sets_opaque_alpha() {
+    use crate::platform::wallpaper::blur_bgra_premul;
+
+    let (w, h) = (32usize, 16usize);
+    let mut src = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            if x >= w / 2 {
+                src[i] = 255;
+                src[i + 1] = 255;
+                src[i + 2] = 255;
+            }
+            src[i + 3] = 128;
+        }
+    }
+    let out = blur_bgra_premul(&src, w, h, 4, 3, 1.0);
+    assert_eq!(out.len(), src.len());
+    assert!(out.chunks_exact(4).all(|p| p[3] == 255));
+    // Pixels right next to the seam must blend between 0 and 255
+    let left_edge = out[(8 * w + (w / 2 - 1)) * 4];
+    let right_edge = out[(8 * w + (w / 2)) * 4];
+    assert!(left_edge > 20 && left_edge < 150, "left_edge={left_edge}");
+    assert!(right_edge > 105 && right_edge < 235, "right_edge={right_edge}");
+}
+
+#[test]
+fn test_start_icon_spring_rotation() {
+    use crate::native_ui::motion::{tokens, Animated};
+    use std::time::{Duration, Instant};
+
+    let t0 = Instant::now();
+    let mut angle = Animated::new(0.0);
+    assert!(angle.go(t0, 90.0, tokens::PANEL));
+    let mid = angle.value(t0 + Duration::from_millis(80));
+    assert!(mid > 5.0 && mid < 95.0, "mid open angle={mid}");
+    let settled_open = t0 + Duration::from_secs(2);
+    assert!(angle.settled(settled_open));
+    assert!((angle.value(settled_open) - 90.0).abs() < 1e-3);
+
+    assert!(angle.go(settled_open, 0.0, tokens::PANEL));
+    let mid_back = angle.value(settled_open + Duration::from_millis(80));
+    assert!(mid_back < 85.0 && mid_back > -5.0, "mid close angle={mid_back}");
+    let settled_closed = settled_open + Duration::from_secs(2);
+    assert!(angle.settled(settled_closed));
+    assert!(angle.value(settled_closed).abs() < 1e-3);
 }

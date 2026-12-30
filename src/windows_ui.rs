@@ -1,37 +1,23 @@
-use crate::config::{local_data_dir, AppConfig};
-use crate::ipc::{serialize_js_dispatch, BackendEvent, FrontendCommand};
+use crate::config::AppConfig;
+use crate::ipc::{BackendEvent, FrontendCommand};
+use crate::native_ui::d2d::D2DContext;
+use crate::native_ui::dock::NativeDockWindow;
+use crate::native_ui::flyout::NativeFlyoutWindow;
+use crate::native_ui::notch::NativeNotchWindow;
+use crate::native_ui::preview::NativePreviewWindow;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::monitor::MonitorHandle;
-use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
-use tao::window::{Icon as WindowIcon, Window, WindowBuilder};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
-};
-use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect, SetWindowLongW, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use wry::{WebContext, WebView, WebViewBuilder};
-
-const NOTCH_HTML: &str = include_str!("../ui/notch/index.html");
-const DOCK_HTML: &str = include_str!("../ui/dock/index.html");
-const FLYOUT_HTML: &str = include_str!("../ui/flyout/index.html");
-const PREVIEW_HTML: &str = include_str!("../ui/preview/index.html");
-
-const SHARED_TOKENS_CSS: &str = include_str!("../ui/shared/tokens.css");
-const SHARED_ICONS_JS: &str = include_str!("../ui/shared/icons.js");
-const SHARED_I18N_JS: &str = include_str!("../ui/shared/i18n.js");
-const SHARED_BRIDGE_JS: &str = include_str!("../ui/shared/bridge.js");
 
 pub const NOTCH_HIDDEN_W: f64 = 160.0;
 pub const NOTCH_HIDDEN_H: f64 = 10.0;
@@ -292,11 +278,12 @@ pub struct DockHitEntry {
 pub fn apply_dock_click_through(hwnd: HWND, pass_through: bool) {
     unsafe {
         let cur = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let mut next = cur | WS_EX_TOOLWINDOW.0;
+        // CRITICAL: keep WS_EX_LAYERED permanently set for UpdateLayeredWindow docks!
+        let mut next = cur | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0;
         if pass_through {
-            next |= WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
+            next |= WS_EX_TRANSPARENT.0;
         } else {
-            next &= !(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0);
+            next &= !WS_EX_TRANSPARENT.0;
         }
         if next != cur {
             SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
@@ -505,13 +492,13 @@ pub fn trim_working_set() {
 
 pub fn panel_dimensions(panel: &str) -> (f64, f64) {
     match panel {
-        "quick_settings" => (420.0, 576.0),
-        "calendar" => (432.0, 628.0),
-        "clipboard" => (432.0, 580.0),
-        "hardware" => (424.0, 504.0),
+        "quick_settings" => (392.0, 568.0),
+        "calendar" => (456.0, 650.0),
+        "clipboard" => (740.0, 520.0),
+        "hardware" => (436.0, 620.0),
         "settings" => (860.0, 600.0),
         "wallpaper" => (440.0, 460.0),
-        "start" => (620.0, 620.0),
+        "start" => (640.0, 620.0),
         "tray_apps" => (376.0, 420.0),
         "keyboard" => (324.0, 320.0),
         "peripherals" => (396.0, 520.0),
@@ -552,6 +539,7 @@ pub fn compute_flyout_rect(
         Some("left") => dock_left,
         Some("right") => dock_right - w,
         Some("center") => mon_x + (mon_w - w) / 2.0,
+        _ if panel == "start" => mon_x + (mon_w - w) / 2.0,
         _ => dock_right - w,
     };
     let max_x = (mon_x + mon_w - w - margin).max(mon_x + margin);
@@ -564,155 +552,19 @@ pub fn compute_flyout_rect(
     LogicalRect { x, y, w, h }
 }
 
-fn assemble_html(template: &str) -> String {
-    template
-        .replace("/*__TOKENS_CSS__*/", SHARED_TOKENS_CSS)
-        .replace("/*__ICONS_JS__*/", SHARED_ICONS_JS)
-        .replace("/*__I18N_JS__*/", SHARED_I18N_JS)
-        .replace("/*__BRIDGE_JS__*/", SHARED_BRIDGE_JS)
-}
-
-fn apply_toolwindow_topmost(window: &Window) {
-    let hwnd = HWND(window.hwnd() as *mut _);
-    unsafe {
-        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW.0) as i32);
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-    }
-}
-
-fn apply_noactivate_topmost(window: &Window, show: bool) {
-    let hwnd = HWND(window.hwnd() as *mut _);
-    unsafe {
-        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        SetWindowLongW(
-            hwnd,
-            GWL_EXSTYLE,
-            (style | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as i32,
-        );
-        let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-        if show {
-            flags |= SWP_SHOWWINDOW;
-        }
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
-    }
-}
-
 pub struct DockSlot {
     pub monitor_geom: MonitorGeom,
-    pub window: Window,
-    pub webview: WebView,
+    pub dock: NativeDockWindow,
     pub width: f64,
     pub pass_through: bool,
 }
 
-fn vela_window_icon() -> Option<WindowIcon> {
-    WindowIcon::from_rgba(crate::tray::VELA_ICON_RGBA_32.to_vec(), 32, 32).ok()
-}
-
-fn build_dock_slot<T: 'static>(
-    target: &EventLoopWindowTarget<T>,
-    web_context: &mut WebContext,
-    proxy: &EventLoopProxy<AppEvent>,
-    mon: MonitorGeom,
-    dock_idx: usize,
-    dock_position: &str,
-    visible: bool,
-) -> DockSlot {
-    let y = if dock_position == "top" {
-        mon.logical.y
-    } else {
-        mon.logical.y + mon.logical.h - DOCK_CANVAS_H
-    };
-    let title = if dock_idx == 0 {
-        "Vela Dock".to_string()
-    } else {
-        format!("Vela Dock {}", dock_idx + 1)
-    };
-    let window = WindowBuilder::new()
-        .with_title(title)
-        .with_window_icon(vela_window_icon())
-        .with_inner_size(LogicalSize::new(DOCK_DEFAULT_W, DOCK_CANVAS_H))
-        .with_position(LogicalPosition::new(
-            mon.logical.x + (mon.logical.w - DOCK_DEFAULT_W) / 2.0,
-            y,
-        ))
-        .with_decorations(false)
-        .with_transparent(true)
-        .with_always_on_top(true)
-        .with_resizable(false)
-        .with_visible(visible)
-        .with_skip_taskbar(true)
-        .with_undecorated_shadow(false)
-        .build(target)
-        .expect("Failed to create dock window");
-    apply_toolwindow_topmost(&window);
-    apply_dock_click_through(HWND(window.hwnd() as *mut _), true);
-
-    let dock_proxy = proxy.clone();
-    let webview = WebViewBuilder::new_with_web_context(web_context)
-        .with_transparent(true)
-        .with_background_color((0, 0, 0, 0))
-        .with_html(assemble_html(DOCK_HTML))
-        .with_ipc_handler(move |req| {
-            if let Ok(cmd) = serde_json::from_str::<FrontendCommand>(req.body()) {
-                let _ = dock_proxy.send_event(AppEvent::Ipc {
-                    dock_idx: Some(dock_idx),
-                    cmd,
-                });
-            }
-        })
-        .build(&window)
-        .expect("Failed to create dock webview");
-
-    DockSlot {
-        monitor_geom: mon,
-        window,
-        webview,
-        width: DOCK_DEFAULT_W,
-        pass_through: true,
-    }
-}
-
-fn build_notch_webview(
-    web_context: &mut WebContext,
-    proxy: &EventLoopProxy<AppEvent>,
-    notch_window: &Window,
-) -> WebView {
-    let notch_proxy = proxy.clone();
-    WebViewBuilder::new_with_web_context(web_context)
-        .with_transparent(true)
-        .with_background_color((0, 0, 0, 0))
-        .with_html(assemble_html(NOTCH_HTML))
-        .with_ipc_handler(move |req| {
-            if let Ok(cmd) = serde_json::from_str::<FrontendCommand>(req.body()) {
-                let _ = notch_proxy.send_event(AppEvent::Ipc {
-                    dock_idx: None,
-                    cmd,
-                });
-            }
-        })
-        .build(notch_window)
-        .expect("Failed to create notch webview")
-}
-
 pub struct ShellWindows {
-    web_context: WebContext,
-    pub notch_window: Window,
-    pub notch_webview: Option<WebView>,
+    pub d2d: Rc<D2DContext>,
+    pub notch: NativeNotchWindow,
     pub docks: Vec<DockSlot>,
-    pub flyout_window: Window,
-    pub flyout_webview: WebView,
-    pub preview_window: Window,
-    pub preview_webview: WebView,
+    pub flyout: NativeFlyoutWindow,
+    pub preview: NativePreviewWindow,
     pub monitors: Vec<MonitorGeom>,
     pub monitors_phys: Arc<Mutex<Vec<PhysRect>>>,
     pub dock_hit_entries: Arc<Mutex<Vec<DockHitEntry>>>,
@@ -747,38 +599,12 @@ impl ShellWindows {
         proxy: EventLoopProxy<AppEvent>,
         cfg: &AppConfig,
     ) -> Self {
-        let data_dir = local_data_dir().join("WebView2");
-        let _ = std::fs::create_dir_all(&data_dir);
-        let mut web_context = WebContext::new(Some(data_dir));
-
         let monitors = collect_monitors(event_loop.primary_monitor(), event_loop.available_monitors());
-        let primary = monitors[0].logical;
 
-        // 1. Top Notch Window
-        let (init_nw, init_nh) = notch_dimensions("hidden");
-        let notch_window = WindowBuilder::new()
-            .with_title("Vela Notch")
-            .with_inner_size(LogicalSize::new(init_nw, init_nh))
-            .with_position(LogicalPosition::new(
-                primary.x + (primary.w - init_nw) / 2.0,
-                primary.y,
-            ))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top(true)
-            .with_resizable(false)
-            .with_visible(cfg.notch_enabled)
-            .with_skip_taskbar(true)
-            .with_undecorated_shadow(false)
-            .build(event_loop)
-            .expect("Failed to create notch window");
-        apply_toolwindow_topmost(&notch_window);
+        let d2d = Rc::new(D2DContext::new().expect("Failed to initialize Direct2D"));
 
-        let notch_webview = if cfg.notch_enabled {
-            Some(build_notch_webview(&mut web_context, &proxy, &notch_window))
-        } else {
-            None
-        };
+        // 1. Native Win32 + Direct2D Dynamic Top Notch (0 WebView2!)
+        let notch = NativeNotchWindow::new(Rc::clone(&d2d), proxy.clone(), cfg, monitors[0].clone());
 
         // 2. Dock windows (1 for primary, plus secondaries when multi_monitor_mode == "all")
         let mut docks = Vec::new();
@@ -789,17 +615,19 @@ impl ShellWindows {
             1
         };
         for (idx, mon) in monitors.iter().take(dock_count).enumerate() {
-            let slot = build_dock_slot(
-                event_loop,
-                &mut web_context,
-                &proxy,
+            let dock = NativeDockWindow::new(
+                Rc::clone(&d2d),
+                proxy.clone(),
                 mon.clone(),
                 idx,
                 &cfg.dock_position,
                 cfg.dock_enabled,
+                cfg,
             );
+            let hwnd_raw = dock.hwnd_raw();
+            apply_dock_click_through(HWND(hwnd_raw as *mut _), true);
             hit_entries.push(DockHitEntry {
-                hwnd_raw: slot.window.hwnd(),
+                hwnd_raw,
                 bar_height: cfg.bar_height,
                 content_width: None,
                 dock_position: cfg.dock_position.clone(),
@@ -809,95 +637,53 @@ impl ShellWindows {
                 auto_hide: cfg.dock_auto_hide,
                 last_revealed: !cfg.dock_auto_hide,
             });
-            docks.push(slot);
+            docks.push(DockSlot {
+                monitor_geom: mon.clone(),
+                dock,
+                width: DOCK_DEFAULT_W,
+                pass_through: true,
+            });
+            let _ = proxy.send_event(AppEvent::Ipc {
+                dock_idx: Some(idx),
+                cmd: FrontendCommand::Ready {
+                    window: "dock".to_string(),
+                },
+            });
         }
 
-        // 3. Shared Reusable Flyout Window
-        let rect = compute_flyout_rect(
-            primary.x,
-            primary.y,
-            primary.w,
-            primary.h,
-            DOCK_DEFAULT_W,
-            "quick_settings",
-            Some("right"),
-        );
-        let flyout_window = WindowBuilder::new()
-            .with_title("Vela Flyout")
-            .with_window_icon(vela_window_icon())
-            .with_inner_size(LogicalSize::new(rect.w, rect.h))
-            .with_position(LogicalPosition::new(rect.x, rect.y))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top(true)
-            .with_resizable(false)
-            .with_visible(false)
-            .with_skip_taskbar(true)
-            .with_undecorated_shadow(false)
-            .build(event_loop)
-            .expect("Failed to create flyout window");
-        apply_toolwindow_topmost(&flyout_window);
+        // 3. Native Win32 + Direct2D Fluent Flyout Window (0 WebView2!)
+        let flyout = NativeFlyoutWindow::new(Rc::clone(&d2d), proxy.clone(), cfg);
 
-        let flyout_proxy = proxy.clone();
-        let flyout_webview = WebViewBuilder::new_with_web_context(&mut web_context)
-            .with_transparent(true)
-            .with_background_color((0, 0, 0, 0))
-            .with_html(assemble_html(FLYOUT_HTML))
-            .with_ipc_handler(move |req| {
-                if let Ok(cmd) = serde_json::from_str::<FrontendCommand>(req.body()) {
-                    let _ = flyout_proxy.send_event(AppEvent::Ipc {
-                        dock_idx: None,
-                        cmd,
-                    });
-                }
-            })
-            .build(&flyout_window)
-            .expect("Failed to create flyout webview");
-
-        // 4. Live Window Preview Popover (never steals focus!)
-        let preview_window = WindowBuilder::new()
-            .with_title("Vela Preview")
-            .with_inner_size(LogicalSize::new(280.0, 206.0))
-            .with_position(LogicalPosition::new(primary.x + 100.0, primary.y + 100.0))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top(true)
-            .with_resizable(false)
-            .with_visible(false)
-            .with_skip_taskbar(true)
-            .with_undecorated_shadow(false)
-            .build(event_loop)
-            .expect("Failed to create preview window");
-        apply_noactivate_topmost(&preview_window, false);
-
-        let preview_proxy = proxy;
-        let preview_webview = WebViewBuilder::new_with_web_context(&mut web_context)
-            .with_transparent(true)
-            .with_background_color((0, 0, 0, 0))
-            .with_html(assemble_html(PREVIEW_HTML))
-            .with_ipc_handler(move |req| {
-                if let Ok(cmd) = serde_json::from_str::<FrontendCommand>(req.body()) {
-                    let _ = preview_proxy.send_event(AppEvent::Ipc {
-                        dock_idx: None,
-                        cmd,
-                    });
-                }
-            })
-            .build(&preview_window)
-            .expect("Failed to create preview webview");
-
+        // 4. Native Win32 + Direct2D Window Preview Popover (0 WebView2, never steals focus!)
+        let preview = NativePreviewWindow::new(Rc::clone(&d2d), proxy.clone(), cfg);
         let phys_vec: Vec<PhysRect> = monitors.iter().map(|m| m.physical).collect();
-        let preview_hwnd_raw = preview_window.hwnd();
+        let preview_hwnd_raw = preview.hwnd_raw();
+
+        let _ = proxy.send_event(AppEvent::Ipc {
+            dock_idx: None,
+            cmd: FrontendCommand::Ready {
+                window: "notch".to_string(),
+            },
+        });
+        let _ = proxy.send_event(AppEvent::Ipc {
+            dock_idx: None,
+            cmd: FrontendCommand::Ready {
+                window: "flyout".to_string(),
+            },
+        });
+        let _ = proxy.send_event(AppEvent::Ipc {
+            dock_idx: None,
+            cmd: FrontendCommand::Ready {
+                window: "preview".to_string(),
+            },
+        });
 
         Self {
-            web_context,
-            notch_window,
-            notch_webview,
+            d2d,
+            notch,
             docks,
-            flyout_window,
-            flyout_webview,
-            preview_window,
-            preview_webview,
+            flyout,
+            preview,
             monitors,
             monitors_phys: Arc::new(Mutex::new(phys_vec)),
             dock_hit_entries: Arc::new(Mutex::new(hit_entries)),
@@ -933,65 +719,52 @@ impl ShellWindows {
         }
     }
 
-    pub fn set_notch_enabled(&mut self, enabled: bool, proxy: &EventLoopProxy<AppEvent>) {
+    pub fn set_notch_visible(&self, vis: bool) {
+        self.notch.set_visible(vis);
+    }
+
+    pub fn set_notch_enabled(&mut self, enabled: bool, _proxy: &EventLoopProxy<AppEvent>) {
         self.notch_enabled = enabled;
-        if enabled {
-            if self.notch_webview.is_none() {
-                self.notch_webview = Some(build_notch_webview(
-                    &mut self.web_context,
-                    proxy,
-                    &self.notch_window,
-                ));
-            }
-        } else {
+        if !enabled {
             self.notch_state = "hidden".to_string();
-            self.notch_window.set_visible(false);
-            self.notch_webview = None;
+            self.notch.set_visible(false);
         }
         self.apply_visibility();
     }
 
     pub fn broadcast(&self, event: &BackendEvent) {
-        let js = serialize_js_dispatch(event);
-        if let Some(wv) = &self.notch_webview {
-            let _ = wv.evaluate_script(&js);
-        }
+        let mon = self.notch_target_monitor_geom();
+        self.notch.handle_event(event, mon);
         for d in &self.docks {
-            let _ = d.webview.evaluate_script(&js);
+            d.dock.handle_event(event);
         }
-        let _ = self.flyout_webview.evaluate_script(&js);
-        let _ = self.preview_webview.evaluate_script(&js);
+        self.flyout.handle_event(event);
+        self.preview.handle_event(event);
     }
 
     pub fn send_all_docks(&self, event: &BackendEvent) {
-        let js = serialize_js_dispatch(event);
         for d in &self.docks {
-            let _ = d.webview.evaluate_script(&js);
+            d.dock.handle_event(event);
         }
     }
 
     pub fn send_notch(&self, event: &BackendEvent) {
-        if let Some(wv) = &self.notch_webview {
-            let js = serialize_js_dispatch(event);
-            let _ = wv.evaluate_script(&js);
-        }
+        let mon = self.notch_target_monitor_geom();
+        self.notch.handle_event(event, mon);
     }
 
     pub fn send_dock(&self, dock_idx: usize, event: &BackendEvent) {
         if let Some(d) = self.docks.get(dock_idx) {
-            let js = serialize_js_dispatch(event);
-            let _ = d.webview.evaluate_script(&js);
+            d.dock.handle_event(event);
         }
     }
 
     pub fn send_flyout(&self, event: &BackendEvent) {
-        let js = serialize_js_dispatch(event);
-        let _ = self.flyout_webview.evaluate_script(&js);
+        self.flyout.handle_event(event);
     }
 
     pub fn send_preview(&self, event: &BackendEvent) {
-        let js = serialize_js_dispatch(event);
-        let _ = self.preview_webview.evaluate_script(&js);
+        self.preview.handle_event(event);
     }
 
     /// Routes backend events only to windows that display them (skips hidden windows/panels).
@@ -1006,6 +779,9 @@ impl ShellWindows {
             BackendEvent::Media { .. } => {
                 self.send_notch(event);
                 self.send_all_docks(event);
+                if self.flyout_visible && self.active_flyout_panel == "calendar" {
+                    self.send_flyout(event);
+                }
             }
             BackendEvent::Wallpapers { .. } => {
                 self.send_all_docks(event);
@@ -1152,16 +928,7 @@ impl ShellWindows {
 
     pub fn reposition_notch(&self) {
         let mon = self.notch_target_monitor_geom();
-        let (w, h) = notch_dimensions(&self.notch_state);
-        let scale = ((mon.physical.right - mon.physical.left) as f64 / mon.logical.w.max(1.0)).max(0.5);
-        let phys_w = (w * scale).round() as i32;
-        let phys_h = (h * scale).round() as i32;
-        let phys_x = mon.physical.left + ((mon.physical.right - mon.physical.left) - phys_w) / 2;
-        let phys_y = mon.physical.top;
-        let hwnd = HWND(self.notch_window.hwnd() as *mut _);
-        unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), phys_x, phys_y, phys_w, phys_h, SWP_NOACTIVATE);
-        }
+        self.notch.reposition(mon, &self.notch_state);
     }
 
     pub fn set_notch_state(&mut self, state: &str) {
@@ -1175,48 +942,12 @@ impl ShellWindows {
             return;
         }
         self.notch_state = normalized.to_string();
-        self.reposition_notch();
+        let mon = self.notch_target_monitor_geom();
+        self.notch.set_state(normalized, mon);
     }
 
-    pub fn apply_flyout_backdrop(&self, glass_style: &str) {
-        let hwnd = HWND(self.flyout_window.hwnd() as *mut _);
-        let use_acrylic = matches!(glass_style, "live" | "clear");
-        let backdrop: u32 = if use_acrylic { 3 } else { 1 };
-        let corner = if use_acrylic {
-            DWMWCP_ROUND.0 as u32
-        } else {
-            DWMWCP_DONOTROUND.0 as u32
-        };
-        let margins = if use_acrylic {
-            MARGINS {
-                cxLeftWidth: -1,
-                cxRightWidth: -1,
-                cyTopHeight: -1,
-                cyBottomHeight: -1,
-            }
-        } else {
-            MARGINS {
-                cxLeftWidth: 0,
-                cxRightWidth: 0,
-                cyTopHeight: 0,
-                cyBottomHeight: 0,
-            }
-        };
-        unsafe {
-            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE,
-                &backdrop as *const u32 as *const _,
-                std::mem::size_of::<u32>() as u32,
-            );
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &corner as *const u32 as *const _,
-                std::mem::size_of::<u32>() as u32,
-            );
-        }
+    pub fn apply_flyout_backdrop(&self, glass_style: &str, theme: &str) {
+        self.flyout.apply_backdrop(glass_style, theme);
     }
 
     pub fn set_dock_pass_through(&mut self, dock_idx: usize, pass_through: bool) {
@@ -1227,12 +958,8 @@ impl ShellWindows {
             return;
         }
         slot.pass_through = pass_through;
-        apply_dock_click_through(HWND(slot.window.hwnd() as *mut _), pass_through);
-        if pass_through {
-            let _ = slot
-                .webview
-                .evaluate_script("window.__velaDockLeave && window.__velaDockLeave();");
-        }
+        apply_dock_click_through(HWND(slot.dock.hwnd_raw() as *mut _), pass_through);
+        slot.dock.on_pass_through_changed(pass_through);
     }
 
     pub fn set_dock_bar_height(&self, bar_height: u32) {
@@ -1255,7 +982,7 @@ impl ShellWindows {
             };
             let mon_is_fs = fs.map(|f| slot.monitor_geom.physical.overlaps(&f)).unwrap_or(false);
             let vis = self.dock_enabled && allowed_by_mode && !mon_is_fs;
-            slot.window.set_visible(vis);
+            slot.dock.set_visible(vis);
             vis_flags.push(vis);
         }
 
@@ -1276,7 +1003,7 @@ impl ShellWindows {
             self.monitors[0].physical
         };
         let notch_fs = fs.map(|f| notch_mon_phys.overlaps(&f)).unwrap_or(false);
-        self.notch_window.set_visible(self.notch_enabled && !notch_fs);
+        self.notch.set_visible(self.notch_enabled && !notch_fs);
 
         if notch_fs && self.flyout_visible {
             self.close_flyout();
@@ -1310,11 +1037,7 @@ impl ShellWindows {
 
     pub fn set_dock_auto_hide_reveal(&self, dock_idx: usize, revealed: bool) {
         if let Some(slot) = self.docks.get(dock_idx) {
-            let js = format!(
-                "window.__velaDockAutoHide && window.__velaDockAutoHide({});",
-                if revealed { "true" } else { "false" }
-            );
-            let _ = slot.webview.evaluate_script(&js);
+            slot.dock.set_auto_hide_reveal(revealed);
         }
     }
 
@@ -1338,13 +1061,14 @@ impl ShellWindows {
         let mut updates = Vec::new();
         for (idx, slot) in self.docks.iter_mut().enumerate() {
             let mon = slot.monitor_geom.logical;
+            let mon_phys = slot.monitor_geom.physical;
+            let scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
             let w = if self.dock_full_width {
                 mon.w
             } else {
                 slot.width.min((mon.w - 24.0).max(400.0))
             };
             slot.width = w;
-            slot.window.set_inner_size(LogicalSize::new(w, DOCK_CANVAS_H));
             let y = if self.dock_position == "top" {
                 mon.y
             } else {
@@ -1359,8 +1083,7 @@ impl ShellWindows {
                     _ => mon.x + (mon.w - w) / 2.0,
                 }
             };
-            slot.window.set_outer_position(LogicalPosition::new(x, y));
-            apply_toolwindow_topmost(&slot.window);
+            slot.dock.set_bounds(x, y, w, DOCK_CANVAS_H, scale);
             if self.dock_full_width {
                 updates.push((idx, Some(mon.w)));
             }
@@ -1389,14 +1112,15 @@ impl ShellWindows {
         }
         for slot in &self.docks {
             let mon = slot.monitor_geom.logical;
+            let mon_phys = slot.monitor_geom.physical;
+            let scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
             let y = if normalized == "top" {
                 mon.y
             } else {
                 mon.y + mon.h - DOCK_CANVAS_H
             };
-            slot.window
-                .set_outer_position(LogicalPosition::new(self.dock_x_for(mon, slot.width), y));
-            apply_toolwindow_topmost(&slot.window);
+            slot.dock.set_dock_position(normalized);
+            slot.dock.set_bounds(self.dock_x_for(mon, slot.width), y, slot.width, DOCK_CANVAS_H, scale);
         }
     }
 
@@ -1408,6 +1132,8 @@ impl ShellWindows {
             return;
         };
         let mon = slot.monitor_geom.logical;
+        let mon_phys = slot.monitor_geom.physical;
+        let scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
         let effective_cw = if full { Some(mon.w) } else { content_width };
         if effective_cw.is_some() {
             if let Ok(mut g) = self.dock_hit_entries.lock() {
@@ -1425,7 +1151,6 @@ impl ShellWindows {
             return;
         }
         slot.width = w;
-        slot.window.set_inner_size(LogicalSize::new(w, DOCK_CANVAS_H));
         let y = if dock_pos == "top" {
             mon.y
         } else {
@@ -1440,8 +1165,7 @@ impl ShellWindows {
                 _ => mon.x + (mon.w - w) / 2.0,
             }
         };
-        slot.window.set_outer_position(LogicalPosition::new(x, y));
-        apply_toolwindow_topmost(&slot.window);
+        slot.dock.set_bounds(x, y, w, DOCK_CANVAS_H, scale);
     }
 
     pub fn move_primary_dock_to_active_monitor(&mut self, mon_idx: usize) {
@@ -1456,16 +1180,20 @@ impl ShellWindows {
         let mon = self.monitors[mon_idx].clone();
         if let Some(slot) = self.docks.get_mut(0) {
             slot.monitor_geom = mon.clone();
+            let scale = ((mon.physical.right - mon.physical.left) as f64 / mon.logical.w.max(1.0)).max(0.5);
             let y = if self.dock_position == "top" {
                 mon.logical.y
             } else {
                 mon.logical.y + mon.logical.h - DOCK_CANVAS_H
             };
-            slot.window.set_outer_position(LogicalPosition::new(
+            slot.dock.set_monitor_logical(mon.logical);
+            slot.dock.set_bounds(
                 mon.logical.x + (mon.logical.w - slot.width) / 2.0,
                 y,
-            ));
-            apply_toolwindow_topmost(&slot.window);
+                slot.width,
+                DOCK_CANVAS_H,
+                scale,
+            );
         }
         self.reposition_notch();
         self.apply_visibility();
@@ -1494,49 +1222,54 @@ impl ShellWindows {
             0
         };
 
-        // Ensure dock 0 sits on primary (or active in "active" mode).
         if let Some(slot0) = self.docks.get_mut(0) {
             slot0.monitor_geom = self.monitors[target_idx].clone();
             let mon = slot0.monitor_geom.logical;
+            let mon_phys = slot0.monitor_geom.physical;
+            let scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
             let y = if self.dock_position == "top" {
                 mon.y
             } else {
                 mon.y + mon.h - DOCK_CANVAS_H
             };
-            slot0
-                .window
-                .set_outer_position(LogicalPosition::new(mon.x + (mon.w - slot0.width) / 2.0, y));
+            slot0.dock.set_monitor_logical(mon);
+            slot0.dock.set_bounds(mon.x + (mon.w - slot0.width) / 2.0, y, slot0.width, DOCK_CANVAS_H, scale);
         }
 
         if cfg.multi_monitor_mode == "all" {
             for (idx, mon) in self.monitors.iter().enumerate().skip(1) {
                 if let Some(existing) = self.docks.get_mut(idx) {
                     existing.monitor_geom = mon.clone();
+                    let scale = ((mon.physical.right - mon.physical.left) as f64 / mon.logical.w.max(1.0)).max(0.5);
                     let y = if self.dock_position == "top" {
                         mon.logical.y
                     } else {
                         mon.logical.y + mon.logical.h - DOCK_CANVAS_H
                     };
-                    existing.window.set_outer_position(LogicalPosition::new(
+                    existing.dock.set_monitor_logical(mon.logical);
+                    existing.dock.set_bounds(
                         mon.logical.x + (mon.logical.w - existing.width) / 2.0,
                         y,
-                    ));
+                        existing.width,
+                        DOCK_CANVAS_H,
+                        scale,
+                    );
                 } else {
-                    let slot = build_dock_slot(
-                        target,
-                        &mut self.web_context,
-                        proxy,
+                    let dock = NativeDockWindow::new(
+                        Rc::clone(&self.d2d),
+                        proxy.clone(),
                         mon.clone(),
                         idx,
                         &self.dock_position,
                         cfg.dock_enabled,
+                        cfg,
                     );
-                    let cfg_ev = BackendEvent::ConfigUpdated { config: cfg.clone() };
-                    let js = serialize_js_dispatch(&cfg_ev);
-                    let _ = slot.webview.evaluate_script(&js);
+                    let hwnd_raw = dock.hwnd_raw();
+                    apply_dock_click_through(HWND(hwnd_raw as *mut _), true);
+                    dock.handle_event(&BackendEvent::ConfigUpdated { config: cfg.clone() });
                     if let Ok(mut g) = self.dock_hit_entries.lock() {
                         g.push(DockHitEntry {
-                            hwnd_raw: slot.window.hwnd(),
+                            hwnd_raw,
                             bar_height: cfg.bar_height,
                             content_width: None,
                             dock_position: self.dock_position.clone(),
@@ -1547,7 +1280,18 @@ impl ShellWindows {
                             last_revealed: !cfg.dock_auto_hide,
                         });
                     }
-                    self.docks.push(slot);
+                    self.docks.push(DockSlot {
+                        monitor_geom: mon.clone(),
+                        dock,
+                        width: DOCK_DEFAULT_W,
+                        pass_through: true,
+                    });
+                    let _ = proxy.send_event(AppEvent::Ipc {
+                        dock_idx: Some(idx),
+                        cmd: FrontendCommand::Ready {
+                            window: "dock".to_string(),
+                        },
+                    });
                 }
             }
         }
@@ -1581,31 +1325,26 @@ impl ShellWindows {
         }
 
         let slot = self.docks.get(dock_idx).or_else(|| self.docks.first());
-        let (mon, dock_w) = match slot {
-            Some(s) => (s.monitor_geom.logical, s.width),
-            None => (self.monitors[0].logical, DOCK_DEFAULT_W),
+        let (mon, mon_phys, dock_w) = match slot {
+            Some(s) => (s.monitor_geom.logical, s.monitor_geom.physical, s.width),
+            None => (self.monitors[0].logical, self.monitors[0].physical, DOCK_DEFAULT_W),
         };
+        let dpi_scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
         let mut rect = compute_flyout_rect(mon.x, mon.y, mon.w, mon.h, dock_w, panel, anchor);
         if panel != "settings" && self.dock_position == "top" {
             let max_y = (mon.y + mon.h - rect.h - 12.0).max(mon.y + 12.0);
             rect.y = (mon.y + 56.0).clamp(mon.y + 12.0, max_y);
         }
 
-        self.flyout_window
-            .set_inner_size(LogicalSize::new(rect.w, rect.h));
-        self.flyout_window
-            .set_outer_position(LogicalPosition::new(rect.x, rect.y));
         let ev = BackendEvent::FlyoutPanel {
             panel: panel.to_string(),
-            sub_panel,
+            sub_panel: sub_panel.clone(),
         };
-        self.send_flyout(&ev);
-        if panel == "start" {
+        if panel == "start" || self.active_flyout_panel == "start" {
             self.send_all_docks(&ev);
         }
-        self.flyout_window.set_visible(true);
-        self.flyout_window.set_focus();
-        apply_toolwindow_topmost(&self.flyout_window);
+        self.flyout
+            .open_at(rect.x, rect.y, rect.w, rect.h, dpi_scale, mon, panel, sub_panel);
         self.flyout_visible = true;
         self.active_flyout_panel = panel.to_string();
         self.active_flyout_dock_idx = dock_idx;
@@ -1615,7 +1354,7 @@ impl ShellWindows {
 
     pub fn close_flyout(&mut self) {
         if self.flyout_visible {
-            self.flyout_window.set_visible(false);
+            self.flyout.close();
             self.flyout_visible = false;
             let closed = std::mem::take(&mut self.active_flyout_panel);
             if closed == "start" {
@@ -1626,7 +1365,6 @@ impl ShellWindows {
             }
             self.last_closed_panel = closed;
             self.flyout_closed_at = Instant::now();
-            trim_working_set();
         }
     }
 
@@ -1636,7 +1374,7 @@ impl ShellWindows {
         };
         let mut pt = POINT::default();
         let mut wr = RECT::default();
-        let hwnd = HWND(slot.window.hwnd() as *mut _);
+        let hwnd = HWND(slot.dock.hwnd_raw() as *mut _);
         if unsafe { GetCursorPos(&mut pt).is_err() || GetWindowRect(hwnd, &mut wr).is_err() } {
             return false;
         }
@@ -1658,22 +1396,7 @@ impl ShellWindows {
     }
 
     pub fn is_cursor_in_preview(&self) -> bool {
-        if !self.preview_visible {
-            return false;
-        }
-        let mut pt = POINT::default();
-        let mut pr = RECT::default();
-        let hwnd = HWND(self.preview_window.hwnd() as *mut _);
-        if unsafe { GetCursorPos(&mut pt).is_err() || GetWindowRect(hwnd, &mut pr).is_err() } {
-            return false;
-        }
-        PhysRect {
-            left: pr.left,
-            top: pr.top,
-            right: pr.right,
-            bottom: pr.bottom,
-        }
-        .contains(pt.x, pt.y)
+        self.preview_visible && self.preview.is_cursor_inside()
     }
 
     pub fn show_preview(
@@ -1685,10 +1408,11 @@ impl ShellWindows {
         bar_height: u32,
     ) {
         let slot = self.docks.get(dock_idx).or_else(|| self.docks.first());
-        let (mon, dock_w) = match slot {
-            Some(s) => (s.monitor_geom.logical, s.width),
-            None => (self.monitors[0].logical, DOCK_DEFAULT_W),
+        let (mon, mon_phys, dock_w) = match slot {
+            Some(s) => (s.monitor_geom.logical, s.monitor_geom.physical, s.width),
+            None => (self.monitors[0].logical, self.monitors[0].physical, DOCK_DEFAULT_W),
         };
+        let dpi_scale = ((mon_phys.right - mon_phys.left) as f64 / mon.w.max(1.0)).max(0.5);
         let dock_x = mon.x + (mon.w - dock_w) / 2.0;
         let rect = compute_preview_rect(
             mon,
@@ -1699,12 +1423,7 @@ impl ShellWindows {
             anchor_x_ratio,
             card_count,
         );
-        self.preview_window
-            .set_inner_size(LogicalSize::new(rect.w, rect.h));
-        self.preview_window
-            .set_outer_position(LogicalPosition::new(rect.x, rect.y));
-        let _ = self.preview_webview.set_visible(true);
-        apply_noactivate_topmost(&self.preview_window, true);
+        self.preview.show_at(rect.x, rect.y, rect.w, rect.h, dpi_scale);
         self.preview_visible = true;
         self.preview_app_id = app_id;
         self.preview_dock_idx = dock_idx;
@@ -1720,16 +1439,7 @@ impl ShellWindows {
     }
 
     pub fn hide_preview(&mut self) {
-        // Hide WebView2 controller surface AND both Win32 SW_HIDE / tao visibility state.
-        let _ = self.preview_webview.set_visible(false);
-        let hwnd = HWND(self.preview_window.hwnd() as *mut _);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
-        self.preview_window.set_visible(false);
-        let _ = self
-            .preview_webview
-            .evaluate_script("window.__velaClearPreview && window.__velaClearPreview();");
+        self.preview.hide();
         self.preview_visible = false;
         self.preview_hovered = false;
         self.preview_app_id.clear();
