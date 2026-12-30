@@ -1436,7 +1436,8 @@ select option { background: #1e1b2e; color: #fff; }
   let weather = { status: 'loading', city: '', country: '', unit: 'c', temp: 0, feels_like: 0, humidity: 0, wind_kmh: 0, code: 0, condition: '', is_day: true, hourly: [], daily: [], updated_at: '', error: null };
   let github = { status: 'unconfigured', username: '', display_name: '', avatar_url: '', public_repos: 0, followers: 0, unread_notifications: null, recent_pushes_7d: 0, events: [], updated_at: '', error: null };
   let screenTime = { enabled: true, today_date: '', total_secs_today: 0, active_app: '', is_idle: false, apps_today: [], last_7_days: [], updated_at: '' };
-  let updateStatus = { state: 'idle', current_version: '0.1.0', latest_version: '', release_url: '', download_url: '', asset_name: '', notes: '', checked_at: '', error: null };
+  let updateStatus = { state: 'idle', current_version: '1.0.0', latest_version: '', release_url: '', download_url: '', asset_name: '', notes: '', checked_at: '', error: null };
+  let lastPickedColor = null;
   let editingPeriphId = null;
   let powerMenuOpen = false;
   let pushGoogle = false;
@@ -3474,7 +3475,7 @@ select option { background: #1e1b2e; color: #fff; }
         <div class="app-mix-card" style="gap:8px;padding:12px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <div>
-              <div style="font-weight:700">Phiên bản hiện tại: <span class="badge tabular">v${escHtml(updateStatus.current_version || '0.1.0')}</span></div>
+              <div style="font-weight:700">Phiên bản hiện tại: <span class="badge tabular">v${escHtml(updateStatus.current_version || '1.0.0')}</span></div>
               <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${
                 updateStatus.state === 'available' ? `Có bản mới v${escHtml(updateStatus.latest_version)}!` :
                 updateStatus.state === 'up_to_date' ? t(lang, 'upToDate') :
@@ -3916,11 +3917,19 @@ select option { background: #1e1b2e; color: #fff; }
           ].map(([k, desc]) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span style="font-size:12px;color:var(--text-muted)">${desc}</span><span class="kbd">${k}</span></div>`).join('')}
         </div>
         <div class="set-row">
+          <div><div style="font-weight:600">Mã nguồn & Phát hành</div><div style="font-size:11.5px;color:var(--text-muted)">Tài liệu, bản Release mới nhất và báo lỗi trên GitHub</div></div>
+          <div style="display:flex;gap:5px">
+            <button class="small-btn" id="btnRepoHome">GitHub</button>
+            <button class="small-btn" id="btnRepoReleases">Releases</button>
+            <button class="small-btn" id="btnRepoIssues">Báo lỗi</button>
+          </div>
+        </div>
+        <div class="set-row">
           <div><div style="font-weight:600">Khôi phục Taskbar gốc Windows</div><div style="font-size:11.5px;color:var(--text-muted)">Hiện lại thanh Taskbar mặc định của Windows ngay lập tức</div></div>
           <button class="small-btn" id="btnRestoreTb">Khôi phục</button>
         </div>
         <div class="set-row">
-          <div><div style="font-weight:600">Thoát Vela</div><div style="font-size:11.5px;color:var(--text-muted)">Phiên bản v0.2 · Tự động khôi phục Taskbar khi đóng</div></div>
+          <div><div style="font-weight:600">Thoát Vela</div><div style="font-size:11.5px;color:var(--text-muted)">Phiên bản v${escHtml(updateStatus.current_version || '1.0.0')} · Tự động khôi phục Taskbar khi đóng</div></div>
           <button class="small-btn danger" id="btnQuit">Thoát Vela</button>
         </div>
       `;
@@ -3929,7 +3938,7 @@ select option { background: #1e1b2e; color: #fff; }
     panelEl.innerHTML = `
       <div class="settings-win">
         <aside class="settings-nav">
-          <div class="settings-brand" id="setDragBrand"><span class="settings-brand-dot"></span><span>Vela</span><span class="badge" style="margin-left:auto">v0.2</span></div>
+          <div class="settings-brand" id="setDragBrand"><span class="settings-brand-dot"></span><span>Vela</span><span class="badge" style="margin-left:auto">v${escHtml(updateStatus.current_version || '1.0.0')}</span></div>
           ${pages.map(p => `<button class="settings-nav-btn ${p.id === current.id ? 'active' : ''}" data-spage="${p.id}">${p.icon}<span>${p.label}</span></button>`).join('')}
         </aside>
         <section class="settings-main">
@@ -4185,6 +4194,13 @@ select option { background: #1e1b2e; color: #fff; }
     if (btnDataDir) btnDataDir.onclick = () => sendCmd('OpenDataFolder');
     const btnRestoreTb = document.getElementById('btnRestoreTb');
     if (btnRestoreTb) btnRestoreTb.onclick = () => sendCmd('RestoreNativeTaskbar');
+    const repoBase = `https://github.com/${(cfg.update_repo || 'CAZRALO/Vela').trim()}`;
+    const btnRepoHome = document.getElementById('btnRepoHome');
+    if (btnRepoHome) btnRepoHome.onclick = () => sendCmd('OpenExternalUrl', { url: repoBase });
+    const btnRepoReleases = document.getElementById('btnRepoReleases');
+    if (btnRepoReleases) btnRepoReleases.onclick = () => sendCmd('OpenExternalUrl', { url: `${repoBase}/releases` });
+    const btnRepoIssues = document.getElementById('btnRepoIssues');
+    if (btnRepoIssues) btnRepoIssues.onclick = () => sendCmd('OpenExternalUrl', { url: `${repoBase}/issues` });
     const btnQuit = document.getElementById('btnQuit');
     if (btnQuit) btnQuit.onclick = () => sendCmd('QuitApp');
   }
@@ -4284,6 +4300,9 @@ select option { background: #1e1b2e; color: #fff; }
         selectedLunarText = ev.payload.lunar.text;
         if (activePanel === 'calendar') render();
       }
+    } else if (ev.type === 'ColorPicked') {
+      lastPickedColor = { hex: ev.payload.hex, rgb: ev.payload.rgb };
+      if (activePanel === 'clipboard') safeRenderLive();
     } else if (ev.type === 'Toast') {
       showToast(ev.payload.message);
     }

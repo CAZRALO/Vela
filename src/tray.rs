@@ -16,49 +16,7 @@ pub const ID_RESTORE_TASKBAR: &str = "restore_taskbar";
 pub const ID_SETTINGS: &str = "open_settings";
 pub const ID_QUIT: &str = "quit";
 
-fn generate_tray_rgba(size: u32) -> Vec<u8> {
-    let mut rgba = vec![0u8; (size * size * 4) as usize];
-    let s = size as f32;
-    for y in 0..size {
-        for x in 0..size {
-            let fx = (x as f32 + 0.5) / s;
-            let fy = (y as f32 + 0.5) / s;
-            // Rounded square badge
-            let dx = (fx - 0.5).abs() - 0.30;
-            let dy = (fy - 0.5).abs() - 0.30;
-            let dist = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0);
-            let idx = ((y * size + x) * 4) as usize;
-            if dist <= 0.16 {
-                // Smooth violet -> rose gradient
-                let r = (124.0 + fx * 96.0 + fy * 20.0).clamp(0.0, 255.0) as u8;
-                let g = (92.0 + (1.0 - fy) * 58.0).clamp(0.0, 255.0) as u8;
-                let b = (240.0 - fx * 30.0).clamp(0.0, 255.0) as u8;
-                rgba[idx] = r;
-                rgba[idx + 1] = g;
-                rgba[idx + 2] = b;
-                rgba[idx + 3] = 255;
-
-                // Crisp minimalist inner dot / pill arc representing Vela
-                let inner_d = ((fx - 0.5).powi(2) + (fy - 0.5).powi(2)).sqrt();
-                if inner_d < 0.21 && inner_d > 0.12 && fy > 0.44 {
-                    rgba[idx] = 255;
-                    rgba[idx + 1] = 255;
-                    rgba[idx + 2] = 255;
-                }
-                if ((fx - 0.38).powi(2) + (fy - 0.38).powi(2)).sqrt() < 0.065
-                    || ((fx - 0.62).powi(2) + (fy - 0.38).powi(2)).sqrt() < 0.065
-                {
-                    rgba[idx] = 255;
-                    rgba[idx + 1] = 255;
-                    rgba[idx + 2] = 255;
-                }
-            } else {
-                rgba[idx + 3] = 0;
-            }
-        }
-    }
-    rgba
-}
+pub const VELA_ICON_RGBA_32: &[u8] = include_bytes!("../assets/vela-32.rgba");
 
 pub fn create_tray(proxy: EventLoopProxy<AppEvent>) -> Option<TrayIcon> {
     let menu = Menu::new();
@@ -132,11 +90,10 @@ pub fn create_tray(proxy: EventLoopProxy<AppEvent>) -> Option<TrayIcon> {
     ));
     let _ = menu.append(&MenuItem::with_id(ID_QUIT, "Thoát Vela", true, None));
 
-    let rgba = generate_tray_rgba(32);
-    let icon = Icon::from_rgba(rgba, 32, 32).ok()?;
+    let icon = Icon::from_rgba(VELA_ICON_RGBA_32.to_vec(), 32, 32).ok()?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("Vela — Windows 11 Dock, Notch & Telemetry")
+        .with_tooltip(concat!("Vela v", env!("CARGO_PKG_VERSION"), " — Windows 11 Dock, Notch & Telemetry"))
         .with_icon(icon)
         .build()
         .ok()?;

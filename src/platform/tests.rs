@@ -963,3 +963,22 @@ fn test_peripheral_overrides_tray_pins_and_updater_semver() {
     assert_eq!(panel_dimensions("github"), (410.0, 540.0));
     assert_eq!(panel_dimensions("screen_time"), (416.0, 540.0));
 }
+
+#[test]
+fn test_updater_package_validation() {
+    use crate::platform::updater::validate_package_bytes;
+
+    let mut exe = vec![0u8; 8192];
+    exe[0] = b'M';
+    exe[1] = b'Z';
+    assert!(validate_package_bytes("vela.exe", &exe).is_ok());
+    assert!(validate_package_bytes("Vela-1.0.0-x64.msi", &exe).is_err());
+
+    let mut msi = vec![0u8; 8192];
+    msi[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    assert!(validate_package_bytes("Vela-1.0.0-x64.msi", &msi).is_ok());
+    assert!(validate_package_bytes("vela.exe", &msi).is_err());
+
+    assert!(validate_package_bytes("vela.exe", b"<html>404</html>").is_err());
+    assert!(validate_package_bytes("vela.zip", &exe).is_err());
+}

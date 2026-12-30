@@ -181,6 +181,27 @@ fn run_diagnostics() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
 
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("Vela {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!(
+            "Vela v{} — Windows 11 Floating Dock, Dynamic Notch & Desktop Hub\n\
+             \n\
+             Usage: vela.exe [OPTION]\n\
+               --try          Chạy thử cạnh taskbar gốc của Windows\n\
+               --replace      Thay thế taskbar gốc (tự bật watchdog khôi phục)\n\
+               --restore      Khôi phục khẩn cấp taskbar gốc Windows\n\
+               --diagnostics  Xuất báo cáo chẩn đoán cảm biến & API dạng JSON\n\
+               --version, -V  Hiển thị phiên bản\n\
+               --help, -h     Hiển thị hướng dẫn này",
+            env!("CARGO_PKG_VERSION")
+        );
+        return;
+    }
+
     if let Some(idx) = args.iter().position(|a| a == "--watchdog") {
         if let Some(pid_str) = args.get(idx + 1) {
             if let Ok(pid) = pid_str.parse::<u32>() {
@@ -1983,7 +2004,7 @@ fn handle_ipc(
                 _ => pill_alerts::classify_notification_alert(
                     "Discord",
                     "Minh Anh",
-                    "Tối nay 20:00 review bản Vela v0.3 nhé!",
+                    "Tối nay 20:00 review bản Vela v1.0 nhé!",
                 ),
             };
             pill_alerts::record_alert(&alert);

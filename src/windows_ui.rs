@@ -6,7 +6,7 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event_loop::{EventLoop, EventLoopProxy, EventLoopWindowTarget};
 use tao::monitor::MonitorHandle;
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Icon as WindowIcon, Window, WindowBuilder};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWCP_DONOTROUND, DWMWCP_ROUND,
@@ -614,6 +614,10 @@ pub struct DockSlot {
     pub pass_through: bool,
 }
 
+fn vela_window_icon() -> Option<WindowIcon> {
+    WindowIcon::from_rgba(crate::tray::VELA_ICON_RGBA_32.to_vec(), 32, 32).ok()
+}
+
 fn build_dock_slot<T: 'static>(
     target: &EventLoopWindowTarget<T>,
     web_context: &mut WebContext,
@@ -635,6 +639,7 @@ fn build_dock_slot<T: 'static>(
     };
     let window = WindowBuilder::new()
         .with_title(title)
+        .with_window_icon(vela_window_icon())
         .with_inner_size(LogicalSize::new(DOCK_DEFAULT_W, DOCK_CANVAS_H))
         .with_position(LogicalPosition::new(
             mon.logical.x + (mon.logical.w - DOCK_DEFAULT_W) / 2.0,
@@ -819,6 +824,7 @@ impl ShellWindows {
         );
         let flyout_window = WindowBuilder::new()
             .with_title("Vela Flyout")
+            .with_window_icon(vela_window_icon())
             .with_inner_size(LogicalSize::new(rect.w, rect.h))
             .with_position(LogicalPosition::new(rect.x, rect.y))
             .with_decorations(false)

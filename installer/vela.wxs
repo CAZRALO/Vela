@@ -9,6 +9,12 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of Vela is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <Icon Id="VelaIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="VelaIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/CAZRALO/Vela" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/CAZRALO/Vela/issues" />
+    <Property Id="ARPCOMMENTS" Value="Floating Dock, Dynamic Notch &amp; Desktop Hub for Windows 11" />
+
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="Vela" />
@@ -38,6 +44,7 @@
           Name="Vela"
           Description="Floating Dock, Dynamic Notch &amp; Desktop Hub"
           Target="[INSTALLFOLDER]vela.exe"
+          Icon="VelaIcon"
           WorkingDirectory="INSTALLFOLDER" />
         <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
         <RegistryValue

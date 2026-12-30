@@ -11,6 +11,8 @@ use std::time::Duration;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const DETACHED_PROCESS: u32 = 0x00000008;
 
+const UPDATER_USER_AGENT: &str = concat!("Vela-Updater/", env!("CARGO_PKG_VERSION"));
+
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn cache() -> &'static Mutex<UpdateStatus> {
@@ -65,7 +67,7 @@ pub async fn check_latest_release(repo: &str) -> UpdateStatus {
 
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
-        .user_agent("Vela-Updater/0.1")
+        .user_agent(UPDATER_USER_AGENT)
         .build()
     {
         Ok(c) => c,
@@ -139,23 +141,27 @@ pub async fn check_latest_release(repo: &str) -> UpdateStatus {
         .collect();
 
     if let Some(assets) = v.get("assets").and_then(|a| a.as_array()) {
-        // Prefer .msi installer, fall back to .exe.
+        // Prefer Vela .msi installer, then any .msi, then Vela .exe, then any .exe.
+        let lower_name = |a: &Value| {
+            a.get("name")
+                .and_then(|n| n.as_str())
+                .map(|n| n.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
         let picked = assets
             .iter()
             .find(|a| {
-                a.get("name")
-                    .and_then(|n| n.as_str())
-                    .map(|n| n.to_ascii_lowercase().ends_with(".msi"))
-                    .unwrap_or(false)
+                let n = lower_name(a);
+                n.contains("vela") && n.ends_with(".msi")
             })
+            .or_else(|| assets.iter().find(|a| lower_name(a).ends_with(".msi")))
             .or_else(|| {
                 assets.iter().find(|a| {
-                    a.get("name")
-                        .and_then(|n| n.as_str())
-                        .map(|n| n.to_ascii_lowercase().ends_with(".exe"))
-                        .unwrap_or(false)
+                    let n = lower_name(a);
+                    n.contains("vela") && n.ends_with(".exe")
                 })
-            });
+            })
+            .or_else(|| assets.iter().find(|a| lower_name(a).ends_with(".exe")));
         if let Some(asset) = picked {
             status.asset_name = asset.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
             status.download_url = asset
@@ -188,6 +194,27 @@ fn is_allowed_update_url(raw: &str) -> bool {
     )
 }
 
+pub fn validate_package_bytes(asset_name: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() < 4096 {
+        return Err("File cập nhật quá nhỏ hoặc bị lỗi tải xuống".to_string());
+    }
+    let lower = asset_name.to_ascii_lowercase();
+    if lower.ends_with(".exe") {
+        if !bytes.starts_with(b"MZ") {
+            return Err("File .exe cập nhật không đúng định dạng PE hợp lệ".to_string());
+        }
+        return Ok(());
+    }
+    if lower.ends_with(".msi") {
+        const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+        if !bytes.starts_with(&OLE_MAGIC) {
+            return Err("File .msi cập nhật không đúng định dạng Windows Installer".to_string());
+        }
+        return Ok(());
+    }
+    Err("Định dạng gói cập nhật không được hỗ trợ".to_string())
+}
+
 pub async fn download_and_launch_update(download_url: &str, asset_name: &str) -> Result<String, String> {
     if !is_allowed_update_url(download_url) {
         return Err("URL cập nhật không hợp lệ (chỉ chấp nhận HTTPS từ GitHub)".to_string());
@@ -206,7 +233,7 @@ pub async fn download_and_launch_update(download_url: &str, asset_name: &str) ->
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
-        .user_agent("Vela-Updater/0.1")
+        .user_agent(UPDATER_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
     let bytes = client
@@ -219,6 +246,7 @@ pub async fn download_and_launch_update(download_url: &str, asset_name: &str) ->
         .bytes()
         .await
         .map_err(|e| e.to_string())?;
+    validate_package_bytes(&clean_name, &bytes)?;
     fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
 
     if clean_name.to_ascii_lowercase().ends_with(".msi") {
@@ -232,9 +260,22 @@ pub async fn download_and_launch_update(download_url: &str, asset_name: &str) ->
         let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let script = dir.join("apply_update.cmd");
         let cmd_text = format!(
-            "@echo off\r\ntimeout /t 2 /nobreak >nul\r\ncopy /Y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\"\r\n",
+            "@echo off\r\n\
+             setlocal\r\n\
+             set \"SRC={}\"\r\n\
+             set \"DST={}\"\r\n\
+             set /a TRIES=0\r\n\
+             :retry\r\n\
+             timeout /t 1 /nobreak >nul\r\n\
+             copy /Y \"%SRC%\" \"%DST%\" >nul 2>&1\r\n\
+             if errorlevel 1 (\r\n\
+               set /a TRIES+=1\r\n\
+               if %TRIES% LSS 15 goto retry\r\n\
+               exit /b 1\r\n\
+             )\r\n\
+             del /Q \"%SRC%\" >nul 2>&1\r\n\
+             start \"\" \"%DST%\"\r\n",
             dest.display(),
-            cur_exe.display(),
             cur_exe.display()
         );
         fs::write(&script, cmd_text).map_err(|e| e.to_string())?;

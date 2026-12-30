@@ -1,0 +1,56 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cargo build --release --locked
+
+      - name: Install WiX v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: dotnet tool install --global wix --version 4.0.5
+
+      - name: Package MSI, Portable ZIP, and SHA256SUMS
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $env:PATH += ";$HOME\.dotnet\tools"
+          .\installer\build-msi.ps1 -SkipBuild -Portable
+
+      - name: Upload Release Artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/Vela-*-x64.msi
+            dist/Vela-*-windows-x64.zip
+            dist/vela.exe
+            dist/SHA256SUMS.txt

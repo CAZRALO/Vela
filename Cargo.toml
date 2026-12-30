@@ -1,9 +1,12 @@
 [package]
 name = "vela"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
-authors = ["Vela contributors"]
-description = "Lightweight Windows 11 floating dock, dynamic top notch, hardware telemetry, smooth quick settings, and calendar hub"
+authors = ["CAZRALO", "Vela contributors"]
+description = "Lightweight Windows 11 floating dock, dynamic top notch, hardware telemetry, smooth quick settings, device hub, AI quota monitor, and calendar hub"
+license = "MIT"
+repository = "https://github.com/CAZRALO/Vela"
+readme = "README.md"
 
 [[bin]]
 name = "vela"
